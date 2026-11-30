@@ -83,7 +83,7 @@ final class CoreDataController @Inject() (
 
     def update(id: String, json: JsObject): Future[Result] =
       withId(id) { canonicalId =>
-        val bodyId = json.value.get("id").fold[JsResult[String]](JsSuccess(canonicalId))(_.validate(idReads))
+        val bodyId = json.value.get("id").fold[JsResult[String]](JsSuccess(canonicalId))(_.validate(using idReads))
         bodyId match {
           case JsSuccess(value, _) if value == canonicalId =>
             validate(json + ("id" -> JsString(canonicalId)))(a =>
@@ -98,7 +98,7 @@ final class CoreDataController @Inject() (
 
     private def validate(json: JsObject)(f: A => Future[Result]): Future[Result] =
       (json \ "id")
-        .validate(idReads)
+        .validate(using idReads)
         .flatMap(id => (json + ("id" -> JsString(id))).validate[A])
         .fold(invalid, f)
 

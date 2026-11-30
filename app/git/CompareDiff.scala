@@ -17,6 +17,6 @@ final case class CompareDiff(
 )
 
 object CompareDiff {
-  given Reads[CompareDiff]   = Json.configured(JsonConfiguration(JsonNaming.SnakeCase)).reads
+  given Reads[CompareDiff]   = Json.configured(using JsonConfiguration(JsonNaming.SnakeCase)).reads
   given OWrites[CompareDiff] = Json.writes
 }

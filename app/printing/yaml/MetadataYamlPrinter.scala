@@ -22,7 +22,7 @@ final class MetadataYamlPrinter(identLevel: Int) {
 
   implicit val showInt: Int => String = _.toString
 
-  implicit def toCatsOrder[A](implicit ord: Ordering[A]): cats.Order[A] = cats.Order.fromOrdering(ord)
+  implicit def toCatsOrder[A](implicit ord: Ordering[A]): cats.Order[A] = cats.Order.fromOrdering(using ord)
 
   implicit val ameOrd: Ordering[ModuleAssessmentMethodEntryProtocol] =
     Ordering.by[ModuleAssessmentMethodEntryProtocol, String](_.method)

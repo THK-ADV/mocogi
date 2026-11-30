@@ -212,7 +212,7 @@ final class SemesterSpec extends AnyWordSpec with Matchers {
   "Semester JSON writes" should {
 
     "serialize all fields" in {
-      val json = Json.toJson(Semester.winter(2025))(Semester.writes)
+      val json = Json.toJson(Semester.winter(2025))(using Semester.writes)
       (json \ "id").as[String] shouldBe "wise_2025"
       (json \ "abbrev").as[String] shouldBe "wise"
       (json \ "year").as[Int] shouldBe 2025

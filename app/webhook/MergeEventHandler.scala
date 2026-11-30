@@ -302,7 +302,7 @@ final class MergeEventHandler @Inject() (
       for
         downloads <- gitCommitService.getAllModulesFromCommit(sha, repositoryConfig.previewBranch)
         _         <- Future.sequence(downloads.map { (content, diff) =>
-          val module = parseCreatedModuleInformation(content, diff.newPath.moduleId(repositoryConfig).get)
+          val module = parseCreatedModuleInformation(content, diff.newPath.moduleId(using repositoryConfig).get)
           syncModuleFromMerge(module, diff)
         })
       yield ()
@@ -324,7 +324,7 @@ final class MergeEventHandler @Inject() (
     }
     for
       changes   <- mergeRequestApiService.getChanges(mrId, sha)
-      downloads <- Future.traverse(changes.map(_.path).filter(_.isModule(repositoryConfig)))(path =>
+      downloads <- Future.traverse(changes.map(_.path).filter(_.isModule(using repositoryConfig)))(path =>
         fileService.download(path, ref).map(path -> _)
       )
       files   = downloads.flatMap(_._2).map(f => Print(f._1.value))

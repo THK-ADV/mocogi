@@ -57,8 +57,8 @@ object ExamEntryUpdate {
     (__ \ "start")
       .read[Instant]
       .and((__ \ "end").read[Instant])
-      .and((__ \ "expectedParticipants").read(Reads.optionWithNull[Int]))
-      .and((__ \ "assessmentMethod").read(Reads.optionWithNull[String]))(ExamEntryUpdate.apply)
+      .and((__ \ "expectedParticipants").read(using Reads.optionWithNull[Int]))
+      .and((__ \ "assessmentMethod").read(using Reads.optionWithNull[String]))(ExamEntryUpdate.apply)
 
   private val zone = ZoneId.of("Europe/Berlin")
 

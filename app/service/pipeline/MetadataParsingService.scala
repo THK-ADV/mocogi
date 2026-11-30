@@ -55,7 +55,7 @@ private[pipeline] final class MetadataParsingService @Inject() (
       specializations   <- specializations
     } yield metadataParser
       .parser(
-        locations,
+        using locations,
         languages,
         status,
         assessmentMethods,

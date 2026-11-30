@@ -92,7 +92,7 @@ object ModuleAssessmentMethodParser {
       )
 
   private[parsing] def mandatoryParser(implicit xs: Seq[AssessmentMethod]): Parser[List[ModuleAssessmentMethodEntry]] =
-    parser(mandatoryKey)(xs.sortBy(_.id).reverse).option.map(_.getOrElse(Nil))
+    parser(mandatoryKey)(using xs.sortBy(_.id).reverse).option.map(_.getOrElse(Nil))
 
   private[parsing] def parser(implicit xs: Seq[AssessmentMethod]): Parser[ModuleAssessmentMethods] =
     mandatoryParser.map(ModuleAssessmentMethods.apply)

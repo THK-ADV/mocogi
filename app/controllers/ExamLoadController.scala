@@ -48,7 +48,7 @@ final class ExamLoadController @Inject() (
             Files.writeString(file, csv)
             Ok
               .sendPath(file, onClose = () => Files.delete(file), fileName = _ => Some(s"$po.csv"))
-              .as(ContentTypes.withCharset("text/csv")(Codec.utf_8))
+              .as(ContentTypes.withCharset("text/csv")(using Codec.utf_8))
           }
           .recoverWith {
             case NonFatal(e) =>

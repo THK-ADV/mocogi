@@ -73,12 +73,11 @@ class AssessmentMethodRepository @Inject() (
     if moduleIds.isEmpty then Future.successful(Map.empty)
     else {
       val query = for {
-        q <- permittedForModuleQuery if q.module.inSet(moduleIds)
-        am = q.permittedMethodIdsUnnest()
-        amQ <- tableQuery if amQ.id === am
+        q   <- permittedForModuleQuery if q.module.inSet(moduleIds)
+        amQ <- tableQuery if q.permits(amQ.id)
       } yield (q.module, amQ)
 
-      db.run(query.distinct.result).flatMap { rows =>
+      db.run(query.result).flatMap { rows =>
         val permittedByModule     = rows.groupMap(_._1)((_, m) => AssessmentMethod(m.id, m.deLabel, m.enLabel))
         val modulesWithoutPermits = moduleIds -- permittedByModule.keySet
 
@@ -116,11 +115,10 @@ class AssessmentMethodRepository @Inject() (
    */
   private def allPermittedForModule(module: UUID): Future[Seq[String]] = {
     val query = for {
-      q <- permittedForModuleQuery if q.module === module
-      am = q.permittedMethodIdsUnnest()
-      amQ <- tableQuery if amQ.id === am
+      q   <- permittedForModuleQuery if q.module === module
+      amQ <- tableQuery if q.permits(amQ.id)
     } yield amQ.id
-    db.run(query.distinct.result)
+    db.run(query.result)
   }
 
   private def allBySource(source: AssessmentMethodSource): Future[Seq[AssessmentMethod]] =

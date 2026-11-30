@@ -324,7 +324,7 @@ final class ExamPlanRepository @Inject() (
       .flatMap(known => missing(message, ids.filterNot(known.toSet)))
 
   private given GetResult[InvigilationDuty] =
-    GetResult(r =>
+    r =>
       InvigilationDuty(
         UUID.fromString(r.nextString()),
         UUID.fromString(r.nextString()),
@@ -333,7 +333,6 @@ final class ExamPlanRepository @Inject() (
         r.nextIntOption(),
         r.nextArray[String]().toList
       )
-    )
 
   private def missing(message: String, ids: Seq[Any]): DBIO[Unit] =
     if ids.isEmpty then DBIO.successful(())

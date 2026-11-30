@@ -20,7 +20,8 @@ private[database] final class ModulePermittedAssessmentMethodTable(tag: Tag)
   def module            = column[UUID]("module", O.PrimaryKey)
   def assessmentMethods = column[List[String]]("assessment_methods")
 
-  def permittedMethodIdsUnnest() = assessmentMethods.unnest
+  /** `id = ANY(assessment_methods)` */
+  def permits(id: Rep[String]) = id === assessmentMethods.any
 
   override def * : ProvenShape[ModulePermittedAssessmentMethod] =
     (module, assessmentMethods) <> (
