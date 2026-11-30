@@ -31,9 +31,8 @@ final class WebhookInboxRepository @Inject() (
   import profile.api.*
 
   private given GetResult[WebhookEvent] =
-    GetResult(r =>
+    r =>
       WebhookEvent(UUID.fromString(r.nextString()), WebhookEndpoint.fromId(r.nextString()), Json.parse(r.nextString()))
-    )
 
   /**
    * Stores the event unless its `webhook-id` is already stored.

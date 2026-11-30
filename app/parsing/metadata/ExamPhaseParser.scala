@@ -12,7 +12,7 @@ object ExamPhaseParser {
   def prefix = "exam_phase."
 
   private[parsing] def parser(using phases: Seq[ExamPhase]): Parser[NonEmptyList[ExamPhase]] =
-    multipleValueParser(key, (p: ExamPhase) => s"$prefix${p.id}")(phases.sortBy(_.id).reverse).option
+    multipleValueParser(key, (p: ExamPhase) => s"$prefix${p.id}")(using phases.sortBy(_.id).reverse).option
       .map(_.getOrElse(List(ExamPhase.none)))
       .nel()
 

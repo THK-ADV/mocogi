@@ -49,7 +49,7 @@ final class PermissionRepository @Inject() (
   private def poTableQuery = TableQuery[POTable].filter(p => !p.isExpired())
 
   private given GetResult[UserInfo] =
-    GetResult(r =>
+    r =>
       UserInfo(
         r.nextBoolean(),
         r.nextBoolean(),
@@ -65,7 +65,6 @@ final class PermissionRepository @Inject() (
         false,
         false
       )
-    )
 
   // Returns active person for the ID
   private def getPerson(campusId: CampusId): Future[Option[Identity.Person]] =

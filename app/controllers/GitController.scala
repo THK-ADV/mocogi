@@ -68,7 +68,7 @@ final class GitController @Inject() (
         paths   <- gitRepositoryApiService.listModuleFiles(repositoryConfig.mainBranch)
         modules <- Future.sequence(
           paths.par.collect {
-            case path if path.isModule(repositoryConfig) =>
+            case path if path.isModule(using repositoryConfig) =>
               downloadService
                 .download(path, repositoryConfig.mainBranch)
                 .flatMap {
@@ -78,12 +78,12 @@ final class GitController @Inject() (
                 }
                 .collect {
                   case Some((content, lastModified)) =>
-                    val moduleId = path.moduleId(repositoryConfig)
+                    val moduleId = path.moduleId(using repositoryConfig)
                     assume(moduleId.isDefined, s"expected module id for ${path.value}")
                     (
                       GitFile.ModuleFile(
                         path,
-                        path.moduleId(repositoryConfig).get,
+                        path.moduleId(using repositoryConfig).get,
                         GitFileStatus.Modified,
                         lastModified
                       ),

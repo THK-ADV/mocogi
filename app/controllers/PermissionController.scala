@@ -43,7 +43,7 @@ final class PermissionController @Inject() (
 
   /** Only the context of a permission can be changed. */
   def update(id: Long) =
-    admin.async(parse.json(Reads.optionWithNull[List[String]])) { r =>
+    admin.async(parse.json(using Reads.optionWithNull[List[String]])) { r =>
       permissionRepository.updateContext(id, r.body).map(n => if n == 0 then NotFound else NoContent)
     }
 

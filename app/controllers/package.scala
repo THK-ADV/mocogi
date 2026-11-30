@@ -32,7 +32,7 @@ package object controllers {
     }
   }
 
-  implicit def listReads[A](implicit reads: Reads[A]): Reads[List[A]] = Reads.list(reads)
+  implicit def listReads[A](implicit reads: Reads[A]): Reads[List[A]] = Reads.list(using reads)
 
   given Writes[Throwable] =
     t =>

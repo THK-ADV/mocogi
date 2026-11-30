@@ -17,7 +17,7 @@ import play.api.libs.json.JsonConfiguration
 import play.api.libs.json.OptionHandlers
 import play.api.libs.json.Writes
 
-private val nullable = Json.configured(JsonConfiguration(optionHandlers = OptionHandlers.WritesNull))
+private val nullable = Json.configured(using JsonConfiguration(optionHandlers = OptionHandlers.WritesNull))
 
 /** Inclusive date range whose bounds may be missing while the configuration is edited. */
 final case class DateRange(start: Option[LocalDate], end: Option[LocalDate])
