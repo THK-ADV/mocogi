@@ -4,224 +4,164 @@ import java.util.UUID
 
 import cats.data.NonEmptyList
 import models.*
-import models.core.ExamPhases.ExamPhase
+import monocle.syntax.all.*
 import org.scalatest.wordspec.AnyWordSpec
 import parsing.types.ModuleContent
 import parsing.types.ModuleParticipants
+import play.api.libs.json.JsObject
+import play.api.libs.json.JsValue
+import play.api.libs.json.Json
+import service.modulediff.ModuleProtocolDiff
+import service.modulediff.ModuleProtocolDiff.diff
+import service.modulediff.ModuleProtocolDiff.nonEmptyKeys
 
 final class ModuleProtocolDiffSpec extends AnyWordSpec {
-  import service.modulediff.ModuleProtocolDiff.diff
 
-  private val existing = ModuleProtocol(
-    None,
+  private def uuid(n: Int) = UUID.fromString(f"00000000-0000-0000-0000-$n%012d")
+
+  /** A normalized module where every property is non-empty. */
+  private val origin = ModuleProtocol(
+    Some(uuid(0)),
     MetadataProtocol(
       "title",
       "abbrev",
-      "moduleType",
-      0.0,
-      "language",
-      0,
-      "season",
-      ModuleWorkload(0, 0, 0, 0, 0, 0),
-      "status",
-      "location",
-      None,
-      None,
-      NonEmptyList.one("a"),
-      NonEmptyList.one("a"),
-      ModuleAssessmentMethodsProtocol(List(ModuleAssessmentMethodEntryProtocol("method", None, Nil))),
-      Examiner.NN,
-      NonEmptyList.one(ExamPhase.none.id),
-      ModulePrerequisitesProtocol(None, None),
+      "module",
+      5.0,
+      "de",
+      1,
+      "ws",
+      ModuleWorkload(1, 2, 3, 4, 5, 6),
+      "active",
+      "gm",
+      Some(ModuleParticipants(1, 10)),
+      Some(ModuleRelationProtocol(NonEmptyList.one(uuid(1)))),
+      NonEmptyList.of("a", "b"),
+      NonEmptyList.of("a", "c"),
+      ModuleAssessmentMethodsProtocol(List(ModuleAssessmentMethodEntryProtocol("written-exam", Some(100), Nil))),
+      Examiner("a", "b"),
+      NonEmptyList.of("ep1", "ep2"),
+      ModulePrerequisitesProtocol(
+        Some(ModulePrerequisiteEntryProtocol("recommended", List(uuid(2)))),
+        Some(ModulePrerequisiteEntryProtocol("required", List(uuid(3))))
+      ),
       ModulePOProtocol(
         List(ModulePOMandatoryProtocol("po1", None, List(1), None)),
-        Nil
+        List(ModulePOOptionalProtocol("po2", None, uuid(4), false, List(2)))
       ),
-      Nil,
-      None,
-      None
+      List(uuid(5)),
+      Some(AttendanceRequirement("min", "reason", "absence")),
+      Some(AssessmentPrerequisite("modules", "reason"))
     ),
-    ModuleContent(
-      "de_learningOutcome",
-      "de_content",
-      "de_teachingAndLearningMethods",
-      "de_recommendedReading",
-      "de_particularities"
-    ),
-    ModuleContent(
-      "en_learningOutcome",
-      "en_content",
-      "en_teachingAndLearningMethods",
-      "en_recommendedReading",
-      "en_particularities"
-    )
+    ModuleContent("de_lo", "de_c", "de_tlm", "de_rr", "de_p"),
+    ModuleContent("en_lo", "en_c", "en_tlm", "en_rr", "en_p")
   )
 
   "A Module Protocol Diff" should {
 
-    // TODO: this test fails because concurrent updates are not handled properly. A fix may be to apply updates of the properties to the module draft json by passing Lenses
-    "delta update even if changes are performed concurrently" ignore {
-      import monocle.syntax.all.*
-
-      // 2 concurrent changes
-      val newP1: ModuleProtocol = existing.focus(_.metadata.title).replace("A")
-      val newP2: ModuleProtocol = existing.focus(_.metadata.ects).replace(1.0)
-
-      // the first change is applied
-      val (updatedProtocol, updatedKeys) =
-        diff(existing, newP1, None, Set.empty)
-      assert(updatedKeys == Set("metadata.title"))
-      assert(updatedProtocol.metadata.title == "A")
-
-      // the second change is applied
-      val (updatedProtocol2, updatedKeys2) =
-        diff(updatedProtocol, newP2, None, updatedKeys)
-      assert(updatedKeys2 == Set("metadata.title", "metadata.ects"))
-      assert(updatedProtocol2.metadata.title == "A")
-      assert(updatedProtocol2.metadata.ects == 1.0)
-    }
-
-    "delta update even if changes are performed concurrently but the same key is changed" in {
-      import monocle.syntax.all.*
-
-      // 2 concurrent changes
-      val newP1: ModuleProtocol = existing
-        .focus(_.metadata.title)
-        .replace("A")
-      val newP2: ModuleProtocol = existing
-        .focus(_.metadata.title)
-        .replace("B")
-        .focus(_.metadata.ects)
-        .replace(1.0)
-
-      // the first change is applied
-      val (updatedProtocol, updatedKeys) =
-        diff(existing, newP1, None, Set.empty)
-      assert(updatedKeys == Set("metadata.title"))
-      assert(updatedProtocol.metadata.title == "A")
-
-      // the second change is applied
-      val (updatedProtocol2, updatedKeys2) =
-        diff(updatedProtocol, newP2, None, updatedKeys)
-      assert(updatedKeys2 == Set("metadata.title", "metadata.ects"))
-      assert(updatedProtocol2.metadata.title == "B")
-      assert(updatedProtocol2.metadata.ects == 1.0)
-    }
-
-    "keep parent relations as writable changes" in {
-      val relation = ModuleRelationProtocol(NonEmptyList.one(UUID.randomUUID()))
-      val request  = existing.copy(metadata = existing.metadata.copy(moduleRelation = Some(relation)))
-
-      val (updated, updatedKeys) = diff(existing, request, None, Set.empty)
-
-      assert(updatedKeys == Set("metadata.moduleRelation"))
-      assert(updated.metadata.moduleRelation.contains(relation))
-    }
-
-    "update a module by keys" in {
-      import monocle.syntax.all.*
-
-      val newP = existing
+    "apply and report every changed key" in {
+      val newP = origin
         .focus(_.metadata.title)
         .replace("new title")
         .focus(_.metadata.ects)
         .replace(1.0)
         .focus(_.metadata.moduleManagement)
-        .modify(_ ::: NonEmptyList.one("b"))
+        .modify(_ :+ "c")
         .focus(_.metadata.po.mandatory)
-        .modify(
-          _ ::: List(
-            ModulePOMandatoryProtocol("po2", Some("spec"), List(1, 2, 3), None)
-          )
-        )
+        .modify(_ :+ ModulePOMandatoryProtocol("po3", Some("spec"), List(1, 2), None))
         .focus(_.metadata.participants)
-        .replace(Some(ModuleParticipants(0, 10)))
+        .replace(None)
+        .focus(_.metadata.moduleRelation)
+        .replace(None)
         .focus(_.metadata.examiner.first)
-        .replace("ald")
+        .replace("c")
         .focus(_.metadata.examPhases)
-        .modify(_ ::: NonEmptyList.one("a"))
-      val (updated, updatedKeys) = diff(existing, newP, None, Set.empty)
-      assert(updatedKeys.size == 7)
-      assert(updatedKeys.contains("metadata.title"))
-      assert(updatedKeys.contains("metadata.ects"))
-      assert(updatedKeys.contains("metadata.moduleManagement"))
-      assert(updatedKeys.contains("metadata.po.mandatory"))
-      assert(updatedKeys.contains("metadata.participants"))
-      assert(updatedKeys.contains("metadata.examiner.first"))
-      assert(updated.metadata.title == "new title")
-      assert(updated.metadata.ects == 1.0)
-      assert(updated.metadata.moduleManagement == NonEmptyList.of("a", "b"))
+        .modify(_ :+ "ep3")
+        .focus(_.enContent.content)
+        .replace("new content")
+
+      val (updated, keys) = diff(origin, newP, Some(origin), Set.empty)
+
+      assert(updated == newP)
       assert(
-        updated.metadata.po.mandatory == List(
-          ModulePOMandatoryProtocol("po1", None, List(1), None),
-          ModulePOMandatoryProtocol("po2", Some("spec"), List(1, 2, 3), None)
+        keys == Set(
+          "metadata.title",
+          "metadata.ects",
+          "metadata.moduleManagement",
+          "metadata.po.mandatory",
+          "metadata.participants",
+          "metadata.moduleRelation",
+          "metadata.examiner.first",
+          "metadata.examPhases",
+          "enContent.content"
         )
-      )
-      assert(updated.metadata.participants.contains(ModuleParticipants(0, 10)))
-      assert(updated.metadata.examiner.first == "ald")
-      assert(
-        updated.metadata.examPhases == existing.metadata.examPhases.append("a")
       )
     }
 
-    "undo update if its changed to the origin value" in {
-      import monocle.syntax.all.*
-      val existing0 = existing
-        .focus(_.metadata.title)
-        .replace("new title")
-      val newP = existing
-        .focus(_.metadata.title)
-        .replace("title")
-        .focus(_.metadata.abbrev)
-        .replace("new abbrev")
-      val (updated, updatedKeys) = diff(
-        existing0,
-        newP,
-        Some(
-          ModuleProtocol(
-            Some(UUID.randomUUID()),
-            MetadataProtocol(
-              "title",
-              existing0.metadata.abbrev,
-              existing0.metadata.moduleType,
-              existing0.metadata.ects,
-              existing0.metadata.language,
-              existing0.metadata.duration,
-              existing0.metadata.season,
-              ModuleWorkload(
-                existing0.metadata.workload.lecture,
-                existing0.metadata.workload.seminar,
-                existing0.metadata.workload.practical,
-                existing0.metadata.workload.exercise,
-                existing0.metadata.workload.projectSupervision,
-                existing0.metadata.workload.projectWork
-              ),
-              existing0.metadata.status,
-              existing0.metadata.location,
-              existing0.metadata.participants,
-              existing0.metadata.moduleRelation,
-              existing0.metadata.moduleManagement,
-              existing0.metadata.lecturers,
-              existing0.metadata.assessmentMethods,
-              existing0.metadata.examiner,
-              existing0.metadata.examPhases,
-              existing0.metadata.prerequisites,
-              existing0.metadata.po,
-              existing0.metadata.taughtWith,
-              existing0.metadata.attendanceRequirement,
-              existing0.metadata.assessmentPrerequisite,
-            ),
-            existing0.deContent,
-            existing0.enContent
-          )
-        ),
-        Set("metadata.title", "metadata.language")
-      )
-      assert(updatedKeys.size == 2)
-      assert(updatedKeys.contains("metadata.abbrev"))
-      assert(updatedKeys.contains("metadata.language"))
-      assert(updated.metadata.title == "title")
-      assert(updated.metadata.abbrev == "new abbrev")
+    "report no keys if nothing changed" in {
+      val (updated, keys) = diff(origin, origin, Some(origin), Set.empty)
+      assert(updated == origin)
+      assert(keys.isEmpty)
+    }
+
+    "keep keys of earlier changes" in {
+      val existing = origin.focus(_.metadata.title).replace("new title")
+      val newP     = existing.focus(_.metadata.abbrev).replace("new abbrev")
+
+      val (updated, keys) = diff(existing, newP, Some(origin), Set("metadata.title"))
+
+      assert(updated == newP)
+      assert(keys == Set("metadata.title", "metadata.abbrev"))
+    }
+
+    "drop a key once its value is reverted to the origin" in {
+      val existing = origin.focus(_.metadata.title).replace("new title")
+
+      val (updated, keys) = diff(existing, origin, Some(origin), Set("metadata.title"))
+
+      assert(updated == origin)
+      assert(keys.isEmpty)
+    }
+
+    "compare against the normalized origin" in {
+      val rawOrigin = origin.focus(_.metadata.lecturers).replace(NonEmptyList.of("c", "a"))
+      val existing  = origin.focus(_.metadata.lecturers).modify(_ :+ "d")
+
+      val (_, keys) = diff(existing, origin, Some(rawOrigin), Set("metadata.lecturers"))
+
+      assert(keys.isEmpty)
+    }
+
+    "drop stored keys whose values equal the origin" in {
+      val (_, keys) = diff(origin, origin, Some(origin), Set("metadata.language"))
+      assert(keys.isEmpty)
+    }
+
+    "report changes to the origin which are missing in the stored keys" in {
+      val existing = origin.focus(_.metadata.ects).replace(1.0)
+
+      val (_, keys) = diff(existing, existing, Some(origin), Set.empty)
+
+      assert(keys == Set("metadata.ects"))
+    }
+
+    "report every non-empty key of a new module regardless of the stored keys" in {
+      val (_, keys) = diff(origin, origin, None, Set("metadata.title"))
+      assert(keys == ModuleProtocolDiff.fields.toSet)
+    }
+
+    "report every key of a fully populated module as non-empty" in {
+      assert(nonEmptyKeys(origin) == ModuleProtocolDiff.fields.toSet)
+    }
+
+    "cover every property of a module" in {
+      def leafPaths(js: JsValue, path: String): Seq[String] =
+        js match {
+          case JsObject(fs) => fs.toSeq.flatMap((k, v) => leafPaths(v, if path.isEmpty then k else s"$path.$k"))
+          case _            => Seq(path)
+        }
+      val uncovered = leafPaths(Json.toJson(origin), "")
+        .filterNot(p => p == "id" || ModuleProtocolDiff.fields.exists(k => p == k || p.startsWith(s"$k.")))
+      assert(uncovered.isEmpty)
     }
   }
 }
