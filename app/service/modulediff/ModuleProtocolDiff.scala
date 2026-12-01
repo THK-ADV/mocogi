@@ -152,20 +152,22 @@ object ModuleProtocolDiff extends Logging {
       newP: ModuleProtocol,
       origin: Option[ModuleProtocol],
       existingUpdatedKeys: Set[String]
-  ): (ModuleProtocol, Set[String]) =
+  ): (ModuleProtocol, Set[String]) = {
+    val normalizedNew    = newP.normalize()
+    val normalizedOrigin = origin.map(_.normalize())
     fields.foldLeft(
-      (existing, existingUpdatedKeys)
+      (existing.normalize(), existingUpdatedKeys)
     ) {
       case ((existing, existingUpdatedKeys), field) =>
         def go[A](lens: Lens[ModuleProtocol, A]) = {
           // Get the object which should be updated
           val lensExisting    = lens.get(existing)
-          val lensNewProtocol = lens.get(newP)
+          val lensNewProtocol = lens.get(normalizedNew)
           if (lensExisting != lensNewProtocol) {
             val id = existing.id.fold("-")(_.toString)
             log(field, lensExisting, lensNewProtocol, id)
             val newAcc = lens.replace(lensNewProtocol).apply(existing)
-            if (origin.exists(mco => lens.get(mco) == lensNewProtocol)) {
+            if (normalizedOrigin.exists(mco => lens.get(mco) == lensNewProtocol)) {
               (newAcc, existingUpdatedKeys - field)
             } else {
               val newKeys = existingUpdatedKeys + field
@@ -280,6 +282,7 @@ object ModuleProtocolDiff extends Logging {
             (existing, existingUpdatedKeys)
         }
     }
+  }
 
   def isModuleContent(key: String): Boolean           = key.startsWith("deContent") || key.startsWith("enContent")
   def isPOMandatory(key: String): Boolean             = key == "metadata.po.mandatory"

@@ -167,8 +167,8 @@ final class ModuleDraftService @Inject() (
       module <- getFromStaging(request.moduleId)
         .continueIf(_.isDefined, s"file for module ${request.moduleId} does not existing in git")
       (_, modifiedKeys) = diff(
-        module.get.normalize(),
-        request.protocol.normalize(),
+        module.get,
+        request.protocol,
         None,
         Set.empty
       )
@@ -193,8 +193,8 @@ final class ModuleDraftService @Inject() (
       origin <- getFromStaging(draft.module)
       existing                = draft.protocol()
       (updated, modifiedKeys) = diff(
-        existing.normalize(),
-        request.protocol.normalize(),
+        existing,
+        request.protocol,
         origin,
         draft.modifiedKeys
       )
