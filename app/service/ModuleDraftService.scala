@@ -28,8 +28,8 @@ import parsing.metadata.VersionScheme
 import parsing.types.*
 import play.api.libs.json.*
 import play.api.Logging
-import service.modulediff.ModuleProtocolDiff.diff
-import service.modulediff.ModuleProtocolDiff.nonEmptyKeys
+import service.modulediff.ModuleProtocolDiff.changedKeys
+import service.modulediff.ModuleProtocolDiff.modifiedKeys
 import service.pipeline.MetadataPipeline
 import service.pipeline.PipelineError
 
@@ -102,7 +102,7 @@ final class ModuleDraftService @Inject() (
       versionScheme: VersionScheme
   ): Future[Either[PipelineError, ModuleDraft]] = {
     given CorrelationId = CorrelationId.random()
-    val updatedKeys     = nonEmptyKeys(protocol)
+    val updatedKeys     = modifiedKeys(None, protocol)
     val action          =
       if (updatedKeys.isEmpty) Future.failed(new Exception("no changes to the module could be found"))
       else
@@ -166,13 +166,9 @@ final class ModuleDraftService @Inject() (
     for {
       module <- getFromStaging(request.moduleId)
         .continueIf(_.isDefined, s"file for module ${request.moduleId} does not existing in git")
-      (_, modifiedKeys) = diff(
-        module.get,
-        request.protocol,
-        module
-      )
+      keys = modifiedKeys(module, request.protocol)
       res <-
-        if (modifiedKeys.isEmpty) Future.successful(Right(()))
+        if (keys.isEmpty) Future.successful(Right(()))
         else
           create(
             request.protocol,
@@ -180,7 +176,7 @@ final class ModuleDraftService @Inject() (
             request.versionScheme,
             request.moduleId,
             request.person,
-            modifiedKeys
+            keys
           ).map(_.map(_ => ()))
     } yield res
 
@@ -190,14 +186,11 @@ final class ModuleDraftService @Inject() (
         .getByModule(request.moduleId)
         .continueIf(draft => canEdit(draft.state(), request.canApproveModule), "can't edit module")
       origin <- getFromStaging(draft.module)
-      existing                = draft.protocol()
-      (updated, modifiedKeys) = diff(
-        existing,
-        request.protocol,
-        origin
-      )
+      existing = draft.protocol()
+      updated  = request.protocol.normalize().copy(id = existing.id)
+      keys     = modifiedKeys(origin, updated)
       res <-
-        if (modifiedKeys.isEmpty) delete(request.moduleId).map(Right.apply)
+        if (keys.isEmpty) delete(request.moduleId).map(Right.apply)
         else
           for {
             res <- pipeline.printParseValidate(updated, request.versionScheme, request.moduleId)
@@ -208,7 +201,7 @@ final class ModuleDraftService @Inject() (
                   commitId <- gitCommitService.commit(
                     draft.branch,
                     request.person,
-                    commitMessage(diff(existing, request.protocol, Some(existing))._2),
+                    commitMessage(changedKeys(existing, updated)),
                     draft.module,
                     print
                   )
@@ -219,8 +212,8 @@ final class ModuleDraftService @Inject() (
                     toJson(updated),
                     toJson(module),
                     print,
-                    keysToBeReviewed(modifiedKeys),
-                    modifiedKeys,
+                    keysToBeReviewed(keys),
+                    keys,
                     commitId
                   )
                   updatedDraft <- repo.getByModule(request.moduleId)
