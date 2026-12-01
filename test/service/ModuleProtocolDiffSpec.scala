@@ -79,7 +79,7 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
         .focus(_.enContent.content)
         .replace("new content")
 
-      val (updated, keys) = diff(origin, newP, Some(origin), Set.empty)
+      val (updated, keys) = diff(origin, newP, Some(origin))
 
       assert(updated == newP)
       assert(
@@ -98,16 +98,16 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
     }
 
     "report no keys if nothing changed" in {
-      val (updated, keys) = diff(origin, origin, Some(origin), Set.empty)
+      val (updated, keys) = diff(origin, origin, Some(origin))
       assert(updated == origin)
       assert(keys.isEmpty)
     }
 
-    "keep keys of earlier changes" in {
+    "report earlier and current changes to the origin" in {
       val existing = origin.focus(_.metadata.title).replace("new title")
       val newP     = existing.focus(_.metadata.abbrev).replace("new abbrev")
 
-      val (updated, keys) = diff(existing, newP, Some(origin), Set("metadata.title"))
+      val (updated, keys) = diff(existing, newP, Some(origin))
 
       assert(updated == newP)
       assert(keys == Set("metadata.title", "metadata.abbrev"))
@@ -116,7 +116,7 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
     "drop a key once its value is reverted to the origin" in {
       val existing = origin.focus(_.metadata.title).replace("new title")
 
-      val (updated, keys) = diff(existing, origin, Some(origin), Set("metadata.title"))
+      val (updated, keys) = diff(existing, origin, Some(origin))
 
       assert(updated == origin)
       assert(keys.isEmpty)
@@ -126,26 +126,21 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
       val rawOrigin = origin.focus(_.metadata.lecturers).replace(NonEmptyList.of("c", "a"))
       val existing  = origin.focus(_.metadata.lecturers).modify(_ :+ "d")
 
-      val (_, keys) = diff(existing, origin, Some(rawOrigin), Set("metadata.lecturers"))
+      val (_, keys) = diff(existing, origin, Some(rawOrigin))
 
       assert(keys.isEmpty)
     }
 
-    "drop stored keys whose values equal the origin" in {
-      val (_, keys) = diff(origin, origin, Some(origin), Set("metadata.language"))
-      assert(keys.isEmpty)
-    }
-
-    "report changes to the origin which are missing in the stored keys" in {
+    "report changes to the origin made by earlier updates" in {
       val existing = origin.focus(_.metadata.ects).replace(1.0)
 
-      val (_, keys) = diff(existing, existing, Some(origin), Set.empty)
+      val (_, keys) = diff(existing, existing, Some(origin))
 
       assert(keys == Set("metadata.ects"))
     }
 
-    "report every non-empty key of a new module regardless of the stored keys" in {
-      val (_, keys) = diff(origin, origin, None, Set("metadata.title"))
+    "report every non-empty key of a new module" in {
+      val (_, keys) = diff(origin, origin, None)
       assert(keys == ModuleProtocolDiff.fields.toSet)
     }
 

@@ -169,8 +169,7 @@ final class ModuleDraftService @Inject() (
       (_, modifiedKeys) = diff(
         module.get,
         request.protocol,
-        None,
-        Set.empty
+        module
       )
       res <-
         if (modifiedKeys.isEmpty) Future.successful(Right(()))
@@ -195,8 +194,7 @@ final class ModuleDraftService @Inject() (
       (updated, modifiedKeys) = diff(
         existing,
         request.protocol,
-        origin,
-        draft.modifiedKeys
+        origin
       )
       res <-
         if (modifiedKeys.isEmpty) delete(request.moduleId).map(Right.apply)

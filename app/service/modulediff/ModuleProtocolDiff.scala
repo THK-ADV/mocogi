@@ -147,35 +147,27 @@ object ModuleProtocolDiff extends Logging {
         }
     }
 
+  /**
+   * Applies all fields of `newP` to `existing` and returns the keys in which `newP` differs from `origin`, or all
+   * non-empty keys of `newP` if the module has no origin yet.
+   */
   def diff(
       existing: ModuleProtocol,
       newP: ModuleProtocol,
-      origin: Option[ModuleProtocol],
-      existingUpdatedKeys: Set[String]
+      origin: Option[ModuleProtocol]
   ): (ModuleProtocol, Set[String]) = {
     val normalizedNew    = newP.normalize()
     val normalizedOrigin = origin.map(_.normalize())
-    fields.foldLeft(
-      (existing.normalize(), existingUpdatedKeys)
-    ) {
-      case ((existing, existingUpdatedKeys), field) =>
+    val newModuleKeys    = if (origin.isEmpty) nonEmptyKeys(normalizedNew) else Set.empty[String]
+    fields.foldLeft((existing.normalize(), Set.empty[String])) {
+      case ((existing, keys), field) =>
         def go[A](lens: Lens[ModuleProtocol, A]) = {
-          // Get the object which should be updated
           val lensExisting    = lens.get(existing)
           val lensNewProtocol = lens.get(normalizedNew)
-          if (lensExisting != lensNewProtocol) {
-            val id = existing.id.fold("-")(_.toString)
-            log(field, lensExisting, lensNewProtocol, id)
-            val newAcc = lens.replace(lensNewProtocol).apply(existing)
-            if (normalizedOrigin.exists(mco => lens.get(mco) == lensNewProtocol)) {
-              (newAcc, existingUpdatedKeys - field)
-            } else {
-              val newKeys = existingUpdatedKeys + field
-              (newAcc, newKeys)
-            }
-          } else {
-            (existing, existingUpdatedKeys)
-          }
+          if (lensExisting != lensNewProtocol)
+            log(field, lensExisting, lensNewProtocol, existing.id.fold("-")(_.toString))
+          val isModified = normalizedOrigin.fold(newModuleKeys.contains(field))(lens.get(_) != lensNewProtocol)
+          (lens.replace(lensNewProtocol).apply(existing), if (isModified) keys + field else keys)
         }
 
         field match {
@@ -279,7 +271,7 @@ object ModuleProtocolDiff extends Logging {
             go(GenLens[ModuleProtocol].apply(_.metadata.examPhases))
           case other =>
             logger.info(s"unsupported key: $other")
-            (existing, existingUpdatedKeys)
+            (existing, keys)
         }
     }
   }
