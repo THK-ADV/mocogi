@@ -208,7 +208,7 @@ final class ModuleDraftService @Inject() (
                   commitId <- gitCommitService.commit(
                     draft.branch,
                     request.person,
-                    commitMessage(modifiedKeys -- draft.modifiedKeys),
+                    commitMessage(diff(existing, request.protocol, Some(existing))._2),
                     draft.module,
                     print
                   )
