@@ -6,11 +6,14 @@ import cats.data.NonEmptyList
 import models.*
 import monocle.syntax.all.*
 import org.scalatest.wordspec.AnyWordSpec
+import parsing.metadata.VersionScheme
 import parsing.types.ModuleContent
 import parsing.types.ModuleParticipants
+import parsing.RawModuleParser
 import play.api.libs.json.JsObject
 import play.api.libs.json.JsValue
 import play.api.libs.json.Json
+import printing.yaml.MetadataYamlPrinter
 import service.modulediff.ModuleProtocolDiff.changedKeys
 import service.modulediff.ModuleProtocolDiff.keys
 import service.modulediff.ModuleProtocolDiff.modifiedKeys
@@ -111,6 +114,15 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
     "metadata.assessmentPrerequisite"      -> (_.focus(_.metadata.assessmentPrerequisite).replace(None)),
   )
 
+  /** Prints and parses the metadata of `p` like the module pipeline does. */
+  private def roundtrip(p: ModuleProtocol): ModuleProtocol = {
+    val print = new MetadataYamlPrinter(2)
+      .printer(VersionScheme(1, "s"))
+      .print((p.id.get, p.metadata), new StringBuilder())
+      .fold(e => fail(e.toString), _.toString)
+    p.copy(metadata = RawModuleParser.metadataParser.parse(print)._1.fold(e => fail(e.toString), _._2))
+  }
+
   private val nonEmptyLists = Set("metadata.moduleManagement", "metadata.lecturers", "metadata.examPhases")
 
   "A Module Protocol Diff" should {
@@ -170,6 +182,64 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
       assert(raw != origin)
       assert(modifiedKeys(Some(raw), origin).isEmpty)
       assert(modifiedKeys(Some(origin), raw).isEmpty)
+    }
+
+    "report no keys for a module that went through git" in {
+      val modules = List(
+        origin,
+        origin
+          .focus(_.metadata.moduleRelation)
+          .replace(Some(ModuleRelationProtocol(NonEmptyList.of(uuid(7), uuid(1))))),
+        origin
+          .focus(_.metadata.attendanceRequirement)
+          .replace(Some(AttendanceRequirement(" min", "reason ", " absence "))),
+        origin
+          .focus(_.metadata.assessmentPrerequisite)
+          .replace(Some(AssessmentPrerequisite(" modules", "reason "))),
+        origin
+          .focus(_.metadata.prerequisites)
+          .replace(
+            ModulePrerequisitesProtocol(
+              Some(ModulePrerequisiteEntryProtocol("", Nil)),
+              Some(ModulePrerequisiteEntryProtocol(" ", Nil))
+            )
+          )
+      )
+      assert(modules.map(p => modifiedKeys(Some(roundtrip(p.normalize())), p)) == modules.map(_ => Set.empty))
+    }
+
+    "ignore the order of entries sharing a study program or assessment method" in {
+      val entries = origin
+        .focus(_.metadata.po.mandatory)
+        .replace(
+          List(
+            ModulePOMandatoryProtocol("po1", Some("a"), List(1), None),
+            ModulePOMandatoryProtocol("po1", Some("b"), List(2), None)
+          )
+        )
+        .focus(_.metadata.po.optional)
+        .replace(
+          List(
+            ModulePOOptionalProtocol("po3", None, uuid(4), false, Nil),
+            ModulePOOptionalProtocol("po3", None, uuid(5), false, Nil)
+          )
+        )
+        .focus(_.metadata.assessmentMethods.mandatory)
+        .replace(
+          List(
+            ModuleAssessmentMethodEntryProtocol("exam", Some(30), Nil),
+            ModuleAssessmentMethodEntryProtocol("exam", Some(70), Nil)
+          )
+        )
+      val reversed = entries
+        .focus(_.metadata.po.mandatory)
+        .modify(_.reverse)
+        .focus(_.metadata.po.optional)
+        .modify(_.reverse)
+        .focus(_.metadata.assessmentMethods.mandatory)
+        .modify(_.reverse)
+
+      assert(changedKeys(entries, reversed).isEmpty)
     }
 
     "cover every property of a module" in {

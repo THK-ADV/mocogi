@@ -2,8 +2,8 @@ package models
 
 import java.util.UUID
 
-import monocle.macros.GenLens
-import monocle.Traversal
+import scala.math.Ordering.Implicits.seqOrdering
+
 import parsing.types.ModuleContent
 import play.api.libs.json.Format
 import play.api.libs.json.Json
@@ -15,91 +15,52 @@ case class ModuleProtocol(
     enContent: ModuleContent
 ) {
 
-  import monocle.syntax.all.*
+  /**
+   * Returns the canonical form of this protocol: strings trimmed and lists sorted, as printing and parsing the module
+   * would yield. Equal modules are therefore equal after normalization, regardless of input order and whitespace.
+   */
+  def normalize(): ModuleProtocol = {
+    def prerequisite(entry: Option[ModulePrerequisiteEntryProtocol]) =
+      entry
+        .map(e => ModulePrerequisiteEntryProtocol(e.text.trim, e.modules.sorted))
+        .filter(e => e.text.nonEmpty || e.modules.nonEmpty)
 
-  private def string =
-    Traversal
-      .applyN(
-        GenLens[ModuleProtocol](_.metadata.title),
-        GenLens[ModuleProtocol](_.metadata.abbrev)
-      )
-      .modify(_.trim)
-
-  private def prerequisites =
-    Traversal
-      .applyN(
-        GenLens[ModuleProtocol](
-          _.metadata.prerequisites.recommended
+    val m = metadata
+    copy(
+      metadata = m.copy(
+        title = m.title.trim,
+        abbrev = m.abbrev.trim,
+        moduleRelation = m.moduleRelation.map(r => ModuleRelationProtocol(r.children.sorted)),
+        moduleManagement = m.moduleManagement.sorted,
+        lecturers = m.lecturers.sorted,
+        assessmentMethods = ModuleAssessmentMethodsProtocol(
+          m.assessmentMethods.mandatory
+            .map(e => e.copy(precondition = e.precondition.sorted))
+            .sortBy(e => (e.method, e.percentage, e.precondition))
         ),
-        GenLens[ModuleProtocol](
-          _.metadata.prerequisites.required
-        )
-      )
-      .modify(
-        _.map(
-          _.focus(_.text)
-            .modify(_.trim)
-            .focus(_.modules)
-            .modify(_.sorted)
-        )
-      )
-
-  private def assessmentMethods =
-    Traversal
-      .applyN(
-        GenLens[ModuleProtocol](
-          _.metadata.assessmentMethods.mandatory
-        )
-      )
-      .modify(_.map(_.focus(_.precondition).modify(_.sorted)).sortBy(_.method))
-
-  private def poMandatory =
-    GenLens[ModuleProtocol](_.metadata.po.mandatory)
-      .modify(
-        _.map(
-          _.focus(_.recommendedSemester)
-            .modify(_.sorted)
-        ).sortBy(_.po)
-      )
-
-  private def poOptional =
-    GenLens[ModuleProtocol](_.metadata.po.optional)
-      .modify(
-        _.map(
-          _.focus(_.recommendedSemester)
-            .modify(_.sorted)
-        ).sortBy(_.po)
-      )
-
-  private def nels =
-    Traversal
-      .applyN(
-        GenLens[ModuleProtocol](_.metadata.moduleManagement),
-        GenLens[ModuleProtocol](_.metadata.lecturers),
-        GenLens[ModuleProtocol](_.metadata.examPhases)
-      )
-      .modify(_.sorted)
-
-  private def ids = GenLens[ModuleProtocol](_.metadata.taughtWith).modify(_.sorted)
-
-  private def content =
-    Traversal
-      .applyN(
-        GenLens[ModuleProtocol](_.deContent),
-        GenLens[ModuleProtocol](_.enContent)
-      )
-      .modify(_.normalized())
-
-  def normalize() =
-    string
-      .andThen(prerequisites)
-      .andThen(nels)
-      .andThen(assessmentMethods)
-      .andThen(poMandatory)
-      .andThen(poOptional)
-      .andThen(ids)
-      .andThen(content)
-      .apply(this)
+        examPhases = m.examPhases.sorted,
+        prerequisites = ModulePrerequisitesProtocol(
+          prerequisite(m.prerequisites.recommended),
+          prerequisite(m.prerequisites.required)
+        ),
+        po = ModulePOProtocol(
+          m.po.mandatory
+            .map(e => e.copy(recommendedSemester = e.recommendedSemester.sorted))
+            .sortBy(e => (e.po, e.specialization)),
+          m.po.optional
+            .map(e => e.copy(recommendedSemester = e.recommendedSemester.sorted))
+            .sortBy(e => (e.po, e.specialization, e.instanceOf))
+        ),
+        taughtWith = m.taughtWith.sorted,
+        attendanceRequirement =
+          m.attendanceRequirement.map(a => AttendanceRequirement(a.min.trim, a.reason.trim, a.absence.trim)),
+        assessmentPrerequisite =
+          m.assessmentPrerequisite.map(a => AssessmentPrerequisite(a.modules.trim, a.reason.trim))
+      ),
+      deContent = deContent.normalized(),
+      enContent = enContent.normalized()
+    )
+  }
 }
 
 object ModuleProtocol {
