@@ -128,7 +128,7 @@ object ModuleProtocolDiff extends Logging {
           case "metadata.language" =>
             takeIf(p.metadata.language.nonEmpty)
           case "metadata.ects" =>
-            takeIf(p.metadata.ects.isPosInfinity)
+            takeIf(p.metadata.ects != 0)
           case "metadata.moduleType" =>
             takeIf(p.metadata.moduleType.nonEmpty)
           case "metadata.abbrev" =>
