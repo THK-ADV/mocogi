@@ -19,7 +19,6 @@ import git.api.GitCommitService
 import git.api.GitFileService
 import git.GitWebConfig
 import git.MergeRequestId
-import git.MergeRequestStatus
 import logging.errorC
 import logging.infoC
 import logging.CorrelationId
@@ -183,56 +182,55 @@ final class ModuleDraftService @Inject() (
         .getByModule(request.moduleId)
         .continueIf(draft => canEdit(draft.state(), request.canApproveModule), "can't edit module")
       origin <- originFor(draft.source, draft.module)
-      res    <- prepare(request.protocol.copy(id = draft.protocol().id), request.versionScheme, draft.module).semiflatMap {
+      res    <- prepare(request.protocol.copy(id = draft.protocol().id), request.versionScheme, draft.module).flatMapF {
         (print, updated) =>
           val keys = modifiedKeys(origin, updated)
           if keys.isEmpty then discard(draft)
           else
             val changed =
               if print == draft.print then Future.successful(Set.empty[String])
-              else readPrint(draft.print).map(changedKeys(_, updated))
-            changed.flatMap { changed =>
-              if changed.nonEmpty then
-                for {
-                  commitId <- gitCommitService.commit(
-                    draft.branch,
-                    request.person,
-                    commitMessage(changed),
-                    draft.module,
-                    print
-                  )
-                  _ <- repo.updateDraft(
-                    draft.module,
-                    updated.metadata.title,
-                    updated.metadata.abbrev,
-                    Json.toJson(updated),
-                    print,
-                    keysToBeReviewed(keys),
-                    keys,
-                    commitId
-                  )
-                } yield ()
-              else if draft.mergeRequest.isEmpty &&
-                (keys != draft.modifiedKeys || keysToBeReviewed(keys) != draft.keysToBeReviewed)
-              then repo.updateKeys(draft.module, keysToBeReviewed(keys), keys)
-              else Future.unit
-            }
+              else readPrint(draft.print, draft.module).toFuture.map(changedKeys(_, updated))
+            changed
+              .flatMap { changed =>
+                if changed.nonEmpty then
+                  for {
+                    commitId <- gitCommitService.commit(
+                      draft.branch,
+                      request.person,
+                      commitMessage(changed),
+                      draft.module,
+                      print
+                    )
+                    _ <- repo.updateDraft(
+                      draft.module,
+                      updated.metadata.title,
+                      updated.metadata.abbrev,
+                      Json.toJson(updated),
+                      print,
+                      keysToBeReviewed(keys),
+                      keys,
+                      commitId
+                    )
+                  } yield ()
+                else if draft.mergeRequest.isEmpty &&
+                  (keys != draft.modifiedKeys || keysToBeReviewed(keys) != draft.keysToBeReviewed)
+                then repo.updateKeys(draft.module, keysToBeReviewed(keys), keys)
+                else Future.unit
+              }
+              .map(Right(_))
       }.value
     } yield res
 
   /**
-   * Discards a draft whose changes were reverted entirely. A draft under review is rejected before any write, so that
-   * an open review is only dropped by deleting the draft explicitly. Reviews of earlier rounds still reference the
-   * draft and are deleted first.
+   * Requires explicit deletion for drafts with a merge request to preserve their review history.
+   * Reviews of earlier rounds may still reference a draft after its merge request has been cleared.
    */
-  private def discard(draft: ModuleDraft): Future[Unit] =
-    if draft.mergeRequestStatus.contains(MergeRequestStatus.Open) then
-      Future.failed(
-        new Exception(
-          s"module ${draft.module} is under review and has no changes left. Delete the module draft to discard the review"
-        )
-      )
-    else reviewService.delete(draft.module).flatMap(_ => delete(draft.module))
+  private def discard(draft: ModuleDraft): Future[Either[PipelineError, Unit]] =
+    if draft.mergeRequest.isDefined then
+      val message =
+        "This draft has a merge request and no changes left. Delete the draft explicitly to discard its review."
+      Future.successful(Left(PipelineError.validator(List(message), Some(draft.module))))
+    else reviewService.delete(draft.module).flatMap(_ => delete(draft.module)).map(Right(_))
 
   /**
    * Prints, formats, parses and validates `protocol`. The returned protocol is mapped from the validated module, so it
@@ -250,8 +248,8 @@ final class ModuleDraftService @Inject() (
    * Parses a committed `print` with [[RawModuleParser]] like a module downloaded from Git, so that prints of older
    * printers and formatters are compared in their canonical form.
    */
-  private def readPrint(print: Print): Future[ModuleProtocol] =
-    RawModuleParser.parser.parse(print.value)._1.toFuture
+  private def readPrint(print: Print, id: UUID): Either[PipelineError, ModuleProtocol] =
+    RawModuleParser.parser.parse(print.value)._1.left.map(PipelineError.parser(_, Some(id)))
 
   /**
    * The published module a draft of `source` is compared against. Added drafts have none and skip the download. For
