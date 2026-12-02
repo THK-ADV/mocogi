@@ -69,6 +69,7 @@ final class ModuleDraftRepository @Inject() (
         .map(_ => ())
     )
 
+  /** Saves a new draft revision and clears its merge request if it is closed at the time of the write. */
   def updateDraft(
       moduleId: UUID,
       moduleTitle: String,
@@ -78,10 +79,10 @@ final class ModuleDraftRepository @Inject() (
       keysToBeReviewed: Set[String],
       modifiedKeys: Set[String],
       lastCommit: CommitId
-  ): Future[Int] =
-    db.run(
-      tableQuery
-        .filter(_.module === moduleId)
+  ): Future[Unit] = {
+    val draft = tableQuery.filter(_.module === moduleId)
+    val save  = for {
+      _ <- draft
         .map(a =>
           (
             a.moduleTitle,
@@ -106,6 +107,23 @@ final class ModuleDraftRepository @Inject() (
             LocalDateTime.now
           )
         )
+      _ <- draft
+        .filter(d =>
+          d.mergeRequestId.isDefined && d.mergeRequestStatus === (MergeRequestStatus.Closed: MergeRequestStatus)
+        )
+        .map(d => (d.mergeRequestId, d.mergeRequestStatus))
+        .update((None, None))
+    } yield ()
+    db.run(save.transactionally)
+  }
+
+  def updateKeys(moduleId: UUID, keysToBeReviewed: Set[String], modifiedKeys: Set[String]): Future[Unit] =
+    db.run(
+      tableQuery
+        .filter(_.module === moduleId)
+        .map(a => (a.keysToBeReviewed, a.modifiedKeys))
+        .update((keysToBeReviewed, modifiedKeys))
+        .map(_ => ())
     )
 
   def getByModule(moduleId: UUID): Future[ModuleDraft] =

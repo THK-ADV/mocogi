@@ -12,26 +12,30 @@ import scala.util.control.NonFatal
 import scala.util.Failure
 import scala.util.Success
 
+import cats.data.EitherT
 import database.repo.ModuleDraftRepository
 import git.api.GitBranchService
 import git.api.GitCommitService
 import git.api.GitFileService
 import git.GitWebConfig
 import git.MergeRequestId
+import git.MergeRequestStatus
 import logging.errorC
 import logging.infoC
 import logging.CorrelationId
 import models.*
 import models.core.Identity
 import ops.continueIf
+import ops.toFuture
 import parsing.metadata.VersionScheme
-import parsing.types.*
+import parsing.RawModuleParser
 import play.api.libs.json.*
 import play.api.Logging
 import service.modulediff.ModuleProtocolDiff.changedKeys
 import service.modulediff.ModuleProtocolDiff.modifiedKeys
 import service.pipeline.MetadataPipeline
 import service.pipeline.PipelineError
+import service.pipeline.Print
 
 case class ModuleUpdateRequest(
     moduleId: UUID,
@@ -49,6 +53,7 @@ final class ModuleDraftService @Inject() (
     private val keysToReview: ModuleKeysToReview,
     private val gitFileDownloadService: GitFileService,
     private val pipeline: MetadataPipeline,
+    private val reviewService: ModuleReviewService,
     private val gitWebConfig: GitWebConfig,
     private implicit val ctx: ExecutionContext
 ) extends Logging {
@@ -102,25 +107,21 @@ final class ModuleDraftService @Inject() (
       versionScheme: VersionScheme
   ): Future[Either[PipelineError, ModuleDraft]] = {
     given CorrelationId = CorrelationId.random()
-    val updatedKeys     = modifiedKeys(None, protocol)
-    val action          =
-      if (updatedKeys.isEmpty) Future.failed(new Exception("no changes to the module could be found"))
-      else
-        create(
-          protocol,
-          ModuleDraftSource.Added,
-          versionScheme,
-          UUID.randomUUID(),
-          person,
-          updatedKeys
-        )
-    action.andThen {
-      case Success(Right(d)) =>
-        logger.infoC(s"module draft created module=${d.module} title=${d.moduleTitle} actor=${person.id}")
-      case Failure(e) =>
-        logger.errorC(s"module draft create failed actor=${person.id}", e)
-      case _ => ()
-    }
+    val moduleId        = UUID.randomUUID()
+    prepare(protocol, versionScheme, moduleId)
+      .semiflatMap { prepared =>
+        val keys = modifiedKeys(None, prepared._2)
+        if keys.isEmpty then Future.failed(new Exception("no changes to the module could be found"))
+        else create(prepared, ModuleDraftSource.Added, moduleId, person, keys)
+      }
+      .value
+      .andThen {
+        case Success(Right(d)) =>
+          logger.infoC(s"module draft created module=${d.module} title=${d.moduleTitle} actor=${person.id}")
+        case Failure(e) =>
+          logger.errorC(s"module draft create failed actor=${person.id}", e)
+        case _ => ()
+      }
   }
 
   def delete(moduleId: UUID): Future[Unit] = {
@@ -163,113 +164,141 @@ final class ModuleDraftService @Inject() (
   private def getFromStaging(id: UUID) = gitFileDownloadService.downloadModuleFromPreviewBranch(id)
 
   private def createFromExistingModule(request: ModuleUpdateRequest): Future[Either[PipelineError, Unit]] =
-    for {
-      module <- getFromStaging(request.moduleId)
-        .continueIf(_.isDefined, s"file for module ${request.moduleId} does not existing in git")
-      keys = modifiedKeys(module, request.protocol)
-      res <-
-        if (keys.isEmpty) Future.successful(Right(()))
-        else
-          create(
-            request.protocol,
-            ModuleDraftSource.Modified,
-            request.versionScheme,
-            request.moduleId,
-            request.person,
-            keys
-          ).map(_.map(_ => ()))
-    } yield res
+    originFor(ModuleDraftSource.Modified, request.moduleId).flatMap { origin =>
+      prepare(request.protocol, request.versionScheme, request.moduleId).semiflatMap { prepared =>
+        val keys = modifiedKeys(origin, prepared._2)
+        if keys.isEmpty then Future.unit
+        else create(prepared, ModuleDraftSource.Modified, request.moduleId, request.person, keys).map(_ => ())
+      }.value
+    }
 
+  /**
+   * Commits the update if it changes the module, compared to the canonical form of the last committed print, so that
+   * neither format-only differences nor prints of older printers and formatters cause a commit. Without a change, only
+   * stale keys of drafts without merge request are repaired. A draft whose changes were reverted entirely is discarded.
+   */
   private def update(request: ModuleUpdateRequest): Future[Either[PipelineError, Unit]] =
     for {
       draft <- repo
         .getByModule(request.moduleId)
         .continueIf(draft => canEdit(draft.state(), request.canApproveModule), "can't edit module")
-      origin <- getFromStaging(draft.module)
-      existing = draft.protocol()
-      updated  = request.protocol.normalize().copy(id = existing.id)
-      keys     = modifiedKeys(origin, updated)
-      res <-
-        if (keys.isEmpty) delete(request.moduleId).map(Right.apply)
-        else
-          for {
-            res <- pipeline.printParseValidate(updated, request.versionScheme, request.moduleId)
-            res <- res match {
-              case Left(err)              => Future.successful(Left(err))
-              case Right((module, print)) =>
+      origin <- originFor(draft.source, draft.module)
+      res    <- prepare(request.protocol.copy(id = draft.protocol().id), request.versionScheme, draft.module).semiflatMap {
+        (print, updated) =>
+          val keys = modifiedKeys(origin, updated)
+          if keys.isEmpty then discard(draft)
+          else
+            val changed =
+              if print == draft.print then Future.successful(Set.empty[String])
+              else readPrint(draft.print).map(changedKeys(_, updated))
+            changed.flatMap { changed =>
+              if changed.nonEmpty then
                 for {
                   commitId <- gitCommitService.commit(
                     draft.branch,
                     request.person,
-                    commitMessage(changedKeys(existing, updated)),
+                    commitMessage(changed),
                     draft.module,
                     print
                   )
                   _ <- repo.updateDraft(
-                    request.moduleId,
-                    module.metadata.title,
-                    module.metadata.abbrev,
-                    toJson(updated),
+                    draft.module,
+                    updated.metadata.title,
+                    updated.metadata.abbrev,
+                    Json.toJson(updated),
                     print,
                     keysToBeReviewed(keys),
                     keys,
                     commitId
                   )
-                  updatedDraft <- repo.getByModule(request.moduleId)
-                  _            <-
-                    if shouldClearMergeRequest(updatedDraft.state()) then
-                      repo.updateMergeRequest(request.moduleId, None)
-                    else Future.unit
-                } yield Right(())
+                } yield ()
+              else if draft.mergeRequest.isEmpty &&
+                (keys != draft.modifiedKeys || keysToBeReviewed(keys) != draft.keysToBeReviewed)
+              then repo.updateKeys(draft.module, keysToBeReviewed(keys), keys)
+              else Future.unit
             }
-          } yield res
+      }.value
     } yield res
+
+  /**
+   * Discards a draft whose changes were reverted entirely. A draft under review is rejected before any write, so that
+   * an open review is only dropped by deleting the draft explicitly. Reviews of earlier rounds still reference the
+   * draft and are deleted first.
+   */
+  private def discard(draft: ModuleDraft): Future[Unit] =
+    if draft.mergeRequestStatus.contains(MergeRequestStatus.Open) then
+      Future.failed(
+        new Exception(
+          s"module ${draft.module} is under review and has no changes left. Delete the module draft to discard the review"
+        )
+      )
+    else reviewService.delete(draft.module).flatMap(_ => delete(draft.module))
+
+  /**
+   * Prints, formats, parses and validates `protocol`. The returned protocol is mapped from the validated module, so it
+   * reflects formatting like a module downloaded from Git, and keeps the ID of `protocol`.
+   */
+  private def prepare(
+      protocol: ModuleProtocol,
+      versionScheme: VersionScheme,
+      moduleId: UUID
+  ): EitherT[Future, PipelineError, (Print, ModuleProtocol)] =
+    EitherT(pipeline.printParseValidate(protocol, versionScheme, moduleId))
+      .map((module, print) => (print, module.toProtocol.copy(id = protocol.id)))
+
+  /**
+   * Parses a committed `print` with [[RawModuleParser]] like a module downloaded from Git, so that prints of older
+   * printers and formatters are compared in their canonical form.
+   */
+  private def readPrint(print: Print): Future[ModuleProtocol] =
+    RawModuleParser.parser.parse(print.value)._1.toFuture
+
+  /**
+   * The published module a draft of `source` is compared against. Added drafts have none and skip the download. For
+   * modified drafts it is required, because an absent origin would classify every non-empty key as modified.
+   */
+  private def originFor(source: ModuleDraftSource, moduleId: UUID): Future[Option[ModuleProtocol]] =
+    if source.isAdded then Future.successful(None)
+    else getFromStaging(moduleId).continueIf(_.isDefined, s"module $moduleId does not exist on preview")
 
   private def commitMessage(updatedKeys: Set[String]) = s"updated keys: ${updatedKeys.mkString(", ")}"
 
-  private def toJson(protocol: ModuleProtocol) = Json.toJson(protocol.normalize())
-
   private def create(
-      protocol: ModuleProtocol,
-      status: ModuleDraftSource,
-      versionScheme: VersionScheme,
+      prepared: (Print, ModuleProtocol),
+      source: ModuleDraftSource,
       moduleId: UUID,
       person: Identity.Person,
-      updatedKeys: Set[String]
-  ) =
-    pipeline.printParseValidate(protocol, versionScheme, moduleId).flatMap {
-      case Left(err)              => Future.successful(Left(err))
-      case Right((module, print)) =>
-        val commitMsg =
-          if (status.isAdded) "new module"
-          else commitMessage(updatedKeys)
-        for {
-          branch   <- gitBranchService.createModuleBranch(moduleId)
-          commitId <- gitCommitService.commit(
-            branch,
-            person,
-            commitMsg,
-            moduleId,
-            print
-          )
-          moduleDraft = ModuleDraft(
-            moduleId,
-            module.metadata.title,
-            module.metadata.abbrev,
-            person.id,
-            branch,
-            status,
-            toJson(protocol),
-            print,
-            keysToBeReviewed(updatedKeys),
-            updatedKeys,
-            Some(commitId),
-            None,
-            LocalDateTime.now()
-          )
-          created <- repo.create(moduleDraft)
-        } yield Right(created)
-    }
+      keys: Set[String]
+  ): Future[ModuleDraft] = {
+    val (print, protocol) = prepared
+    for {
+      branch   <- gitBranchService.createModuleBranch(moduleId)
+      commitId <- gitCommitService.commit(
+        branch,
+        person,
+        if source.isAdded then "new module" else commitMessage(keys),
+        moduleId,
+        print
+      )
+      created <- repo.create(
+        ModuleDraft(
+          moduleId,
+          protocol.metadata.title,
+          protocol.metadata.abbrev,
+          person.id,
+          branch,
+          source,
+          Json.toJson(protocol),
+          print,
+          keysToBeReviewed(keys),
+          keys,
+          Some(commitId),
+          None,
+          LocalDateTime.now()
+        )
+      )
+    } yield created
+  }
 
   private def keysToBeReviewed(updatedKeys: Set[String]): Set[String] = updatedKeys.filter(keysToReview.contains)
 
@@ -284,5 +313,4 @@ final class ModuleDraftService @Inject() (
     canEditByState || (state == ModuleDraftState.WaitingForReview && canApproveModule)
   }
 
-  private def shouldClearMergeRequest(state: ModuleDraftState): Boolean = state == ModuleDraftState.WaitingForChanges
 }
