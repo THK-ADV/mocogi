@@ -5,6 +5,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 import git.api.GitApiException
+import logging.loggedUnder
 import org.slf4j.LoggerFactory
 import play.api.libs.json.Json
 import play.api.mvc.RequestHeader
@@ -57,8 +58,10 @@ final class ClientErrorResponse @Inject() (env: Environment) {
     else Status(statusCode)(Json.obj("request" -> request.toString, "message" -> message))
   }
 
+  /** Reuses the correlation ID of a failure that was already logged with its stack trace, instead of logging it again. */
   def internalServerError(request: RequestHeader, throwable: Throwable): Result = {
-    val id                      = nextId
+    val logged                  = throwable.loggedUnder
+    val id                      = logged.fold(nextId)(_.value.toString)
     val t                       = if throwable.getCause != null then throwable.getCause else throwable
     val (statusCode, errorType) = t match {
       case error: GitApiException =>
@@ -69,7 +72,8 @@ final class ClientErrorResponse @Inject() (env: Environment) {
         (status, "gitlab_error")
       case _ => (500, "server_error")
     }
-    log.error(s"[$id] HTTP $statusCode ${request.method} ${request.uri}", throwable)
+    val line = s"[$id] HTTP $statusCode ${request.method} ${request.uri}"
+    if logged.isDefined then log.error(s"$line cause=${t.getClass.getName}") else log.error(line, throwable)
     val msg = Option(t.getMessage).getOrElse(t.getClass.getSimpleName)
     if production then Status(statusCode)(Json.obj("type" -> errorType, "message" -> id))
     else
