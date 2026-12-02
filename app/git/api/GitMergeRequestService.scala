@@ -78,13 +78,14 @@ final class GitMergeRequestService @Inject() (
         else Future.failed(parseErrorMessage(res))
       }
 
+  /** Deletes the merge request. A missing one counts as deleted, so that retrying a partially failed deletion succeeds. */
   def delete(id: MergeRequestId): Future[Unit] =
     ws
       .url(closeUrl(id))
       .withHttpHeaders(tokenHeader())
       .delete()
       .flatMap { res =>
-        if (res.status == Status.NO_CONTENT) Future.unit
+        if (res.status == Status.NO_CONTENT || res.status == Status.NOT_FOUND) Future.unit
         else Future.failed(parseErrorMessage(res))
       }
 

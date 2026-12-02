@@ -48,7 +48,6 @@ final class ModuleDetailsServiceSpec extends AnyFunSuite with Matchers with Mock
       Branch("draft"),
       ModuleDraftSource.Modified,
       JsNull,
-      JsNull,
       print,
       Set.empty,
       Set.empty,

@@ -11,7 +11,7 @@ import parsing.types.ModuleParticipants
 import play.api.libs.json.Json
 import play.api.libs.json.OFormat
 
-// update ModuleProtocolDiff.fields, nonEmptyKeys, diff when new attributes are added
+/** New attributes must be added to `ModuleProtocolDiff.fields` to track their changes. */
 case class MetadataProtocol(
     title: String,
     abbrev: String,
