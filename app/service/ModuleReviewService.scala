@@ -19,6 +19,7 @@ import git.GitReviewConfig
 import git.MergeRequestId
 import git.MergeRequestStatus
 import logging.errorC
+import logging.failureC
 import logging.infoC
 import logging.CorrelationId
 import models.*
@@ -133,14 +134,18 @@ final class ModuleReviewService @Inject() (
    *   ID of the module draft which needs to be deleted
    * @return
    */
-  def delete(moduleId: UUID): Future[Unit] = {
-    given CorrelationId = CorrelationId.random()
-
+  def delete(moduleId: UUID)(using correlationId: CorrelationId = CorrelationId.random()): Future[Unit] = {
     def go(id: Option[MergeRequestId]) =
       for {
         _ <- id.fold(Future.unit)(api.delete)
-        _ <- reviewRepo.delete(moduleId)
-        _ <- draftRepo.updateMergeRequest(moduleId, None)
+        _ <- reviewRepo.delete(moduleId).flatMap(_ => draftRepo.updateMergeRequest(moduleId, None)).andThen {
+          case Failure(e) =>
+            id.foreach(mr =>
+              logger.errorC(
+                s"module review partial failure outcome=partial module=$moduleId mr=${mr.value} completed=mr_deletion failed=db cause=${e.getClass.getName}"
+              )
+            )
+        }
       } yield logger.infoC(
         s"module review deleted module=$moduleId mr=${id.map(_.value).getOrElse("none")}"
       )
@@ -153,7 +158,7 @@ final class ModuleReviewService @Inject() (
       }
       .andThen {
         case Failure(e) =>
-          logger.errorC(s"module review delete failed module=$moduleId", e)
+          logger.failureC(s"module review delete failed module=$moduleId", e)
         case Success(_) => ()
       }
   }

@@ -14,6 +14,7 @@ import controllers.json.ModuleJson
 import controllers.ModuleDraftController.VersionSchemeHeader
 import database.repo.PermissionRepository
 import git.GitWebConfig
+import logging.CorrelationId
 import models.*
 import permission.ModuleDraftCheck
 import play.api.i18n.I18nSupport
@@ -164,6 +165,7 @@ final class ModuleDraftController @Inject() (
   // Deletes the merge request, all reviews, the branch and module draft which are associated with the module id
   def deleteModuleDraft(moduleId: UUID) =
     auth.andThen(resolveUser).andThen(canEditModule(moduleId)).async { _ =>
+      given CorrelationId = CorrelationId.random()
       for {
         _ <- moduleDraftReviewService.delete(moduleId)
         _ <- moduleDraftService.delete(moduleId)
