@@ -30,7 +30,6 @@ case class ModuleDraft(
     branch: Branch,
     source: ModuleDraftSource,
     moduleJson: JsValue,
-    moduleJsonValidated: JsValue,
     print: Print,
     keysToBeReviewed: Set[String],
     modifiedKeys: Set[String],

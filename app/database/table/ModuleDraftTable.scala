@@ -50,8 +50,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
 
   def moduleJson = column[JsValue]("module_json")
 
-  def moduleJsonValidated = column[JsValue]("module_json_validated")
-
   def modulePrint = column[Print]("module_print")
 
   def keysToBeReviewed = column[Set[String]]("keys_to_be_reviewed")
@@ -80,7 +78,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
       branch,
       source,
       moduleJson,
-      moduleJsonValidated,
       modulePrint,
       keysToBeReviewed,
       modifiedKeys,
@@ -99,7 +96,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
           Branch,
           ModuleDraftSource,
           JsValue,
-          JsValue,
           Print,
           Set[String],
           Set[String],
@@ -117,7 +113,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
           branch,
           source,
           moduleJson,
-          moduleJsonValidated,
           modulePrint,
           keysToBeReviewed,
           modifiedKeys,
@@ -134,7 +129,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
         branch,
         source,
         moduleJson,
-        moduleJsonValidated,
         modulePrint,
         keysToBeReviewed,
         modifiedKeys,
@@ -152,7 +146,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
         String,
         Branch,
         ModuleDraftSource,
-        JsValue,
         JsValue,
         Print,
         Set[String],
@@ -173,7 +166,6 @@ private[database] final class ModuleDraftTable(tag: Tag)
           d.branch,
           d.source,
           d.moduleJson,
-          d.moduleJsonValidated,
           d.print,
           d.keysToBeReviewed,
           d.modifiedKeys,

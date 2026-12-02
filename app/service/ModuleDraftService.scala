@@ -210,7 +210,6 @@ final class ModuleDraftService @Inject() (
                     module.metadata.title,
                     module.metadata.abbrev,
                     toJson(updated),
-                    toJson(module),
                     print,
                     keysToBeReviewed(keys),
                     keys,
@@ -227,8 +226,6 @@ final class ModuleDraftService @Inject() (
     } yield res
 
   private def commitMessage(updatedKeys: Set[String]) = s"updated keys: ${updatedKeys.mkString(", ")}"
-
-  private def toJson(module: Module) = Json.toJson(module.normalized())
 
   private def toJson(protocol: ModuleProtocol) = Json.toJson(protocol.normalize())
 
@@ -263,7 +260,6 @@ final class ModuleDraftService @Inject() (
             branch,
             status,
             toJson(protocol),
-            toJson(module),
             print,
             keysToBeReviewed(updatedKeys),
             updatedKeys,
