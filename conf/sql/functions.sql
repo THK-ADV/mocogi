@@ -763,85 +763,12 @@ FROM
 GROUP BY
   m.id;
 
--- Returns name, abbreviation, modules (sorted by title and id), module managers
--- and teaching units of the given courses for the schedule payloads. Managers
--- and teaching units are the union over the modules.
-CREATE OR REPLACE FUNCTION schedule.course_refs(p_courses uuid[])
-  RETURNS TABLE (
-    id uuid,
-    name text,
-    abbrev text,
-    modules json,
-    module_management json,
-    teaching_units json)
-  LANGUAGE sql
-  STABLE
-  AS $$
-  WITH course_module AS (
-    SELECT
-      course_module.course,
-      course_module.module
-    FROM
-      courses.course_module course_module
-    WHERE
-      course_module.course = ANY (p_courses)
-),
-course_modules AS (
-  SELECT
-    course_module.course,
-    json_agg(json_build_object(
-      'id', module.id,
-      'title', module.title,
-      'abbrev', module.abbrev)
-    ORDER BY module.title, module.id) AS modules
-  FROM
-    course_module
-    JOIN modules.module module ON module.id = course_module.module
-  GROUP BY
-    course_module.course
-),
-course_management AS (
-  SELECT
-    course_module.course,
-    json_agg(DISTINCT responsibility.identity) AS module_management
-  FROM
-    course_module
-    JOIN modules.module_responsibility responsibility ON responsibility.module = course_module.module
-  WHERE
-    responsibility.responsibility_type = 'module_management'
-  GROUP BY
-    course_module.course
-),
-course_units AS (
-  SELECT
-    course_module.course,
-    json_agg(DISTINCT unit) AS teaching_units
-  FROM
-    course_module
-    JOIN schedule.module_teaching_unit module_unit ON module_unit.module = course_module.module
-    CROSS JOIN unnest(module_unit.teaching_units) unit
-  GROUP BY
-    course_module.course
-)
-SELECT
-  course.id,
-  course.name,
-  course.abbrev,
-  coalesce(course_modules.modules, '[]'),
-  coalesce(course_management.module_management, '[]'),
-  coalesce(course_units.teaching_units, '[]')
-FROM
-  courses.course course
-  LEFT JOIN course_modules ON course_modules.course = course.id
-  LEFT JOIN course_management ON course_management.course = course.id
-  LEFT JOIN course_units ON course_units.course = course.id
-WHERE
-  course.id = ANY (p_courses)
-$$;
+DROP FUNCTION IF EXISTS schedule.course_refs(uuid[]);
 
--- Returns the schedule entries with their course, rooms and lecturers, which
--- are resolved once per course and per distinct combination, since series
--- repeat them. Unknown rooms and lecturers are left out.
+-- Returns the schedule entries with the name and abbreviation of their course,
+-- rooms and lecturers, which are resolved once per distinct combination, since
+-- series repeat them. Unknown rooms and lecturers are left out. Modules,
+-- managers and teaching units come from courses.course_options().
 -- NOTE: get_schedule_entry_drafts(uuid[]) is the same for drafts, keep both in
 -- sync.
 DROP FUNCTION IF EXISTS schedule.get_schedule_entries(uuid[]);
@@ -916,16 +843,10 @@ SELECT
     'course', course.id,
     'courseName', course.name,
     'courseAbbrev', course.abbrev,
-    'modules', course.modules,
-    'moduleManagement', course.module_management,
-    'teachingUnits', course.teaching_units,
     'po', entry.po)), '[]')
 FROM
   entry
-  JOIN schedule.course_refs(ARRAY (
-      SELECT DISTINCT
-        entry.course
-      FROM entry)) course ON course.id = entry.course
+  JOIN courses.course course ON course.id = entry.course
   JOIN room_set ON room_set.rooms = entry.rooms
   JOIN lecturer_set ON lecturer_set.lecturer = entry.lecturer
 $$;
@@ -1023,16 +944,10 @@ SELECT
     'course', course.id,
     'courseName', course.name,
     'courseAbbrev', course.abbrev,
-    'modules', course.modules,
-    'moduleManagement', course.module_management,
-    'teachingUnits', course.teaching_units,
     'po', entry.po)), '[]')
 FROM
   entry
-  JOIN schedule.course_refs(ARRAY (
-      SELECT DISTINCT
-        entry.course
-      FROM entry)) course ON course.id = entry.course
+  JOIN courses.course course ON course.id = entry.course
   JOIN room_set ON room_set.rooms = entry.rooms
   JOIN lecturer_set ON lecturer_set.lecturer = entry.lecturer
 $$;
@@ -1188,9 +1103,6 @@ SELECT
         'course', course.id,
         'courseName', course.name,
         'courseAbbrev', course.abbrev,
-        'modules', course.modules,
-        'moduleManagement', course.module_management,
-        'teachingUnits', course.teaching_units,
         'po', booking.po)
     ELSE
       '{}'
@@ -1198,12 +1110,7 @@ SELECT
 FROM
   booking
   LEFT JOIN core.identity creator ON creator.id = booking.created_by
-  LEFT JOIN schedule.course_refs(ARRAY (
-      SELECT DISTINCT
-        booking.course
-      FROM booking
-      WHERE
-        booking.course IS NOT NULL)) course ON course.id = booking.course
+  LEFT JOIN courses.course course ON course.id = booking.course
   CROSS JOIN LATERAL (
     SELECT
       coalesce(jsonb_agg(jsonb_build_object(
@@ -3064,30 +2971,61 @@ CREATE OR REPLACE FUNCTION courses.merge_courses(p_target uuid, p_sources uuid[]
   WHERE id = ANY (p_sources);
 $$;
 
--- Returns all courses with the ids of their modules sorted by name and id, the
--- options of schedule filters and editors.
+-- Returns all courses sorted by name and id with the ids of their modules, and
+-- of their module managers and teaching units as the union over the modules:
+-- the options of schedule filters and editors, which resolve the modules of
+-- schedule entries and teaching bookings by their course.
 CREATE OR REPLACE FUNCTION courses.course_options()
   RETURNS json
   LANGUAGE sql
   STABLE
   AS $$
+  WITH course_modules AS (
+    SELECT
+      course_module.course,
+      json_agg(course_module.module ORDER BY course_module.module) AS modules
+    FROM
+      courses.course_module course_module
+    GROUP BY
+      course_module.course
+),
+course_management AS (
   SELECT
-    coalesce(json_agg(json_build_object(
-      'id', course.id,
-      'name', course.name,
-      'abbrev', course.abbrev,
-      'modules', coalesce(course_modules.modules, '[]'))
-    ORDER BY course.name, course.id), '[]')
+    course_module.course,
+    json_agg(DISTINCT responsibility.identity) AS module_management
   FROM
-    courses.course course
-    LEFT JOIN (
-      SELECT
-        course_module.course,
-        json_agg(course_module.module ORDER BY course_module.module) AS modules
-      FROM
-        courses.course_module course_module
-      GROUP BY
-        course_module.course) course_modules ON course_modules.course = course.id
+    courses.course_module course_module
+    JOIN modules.module_responsibility responsibility ON responsibility.module = course_module.module
+  WHERE
+    responsibility.responsibility_type = 'module_management'
+  GROUP BY
+    course_module.course
+),
+course_units AS (
+  SELECT
+    course_module.course,
+    json_agg(DISTINCT unit) AS teaching_units
+  FROM
+    courses.course_module course_module
+    JOIN schedule.module_teaching_unit module_unit ON module_unit.module = course_module.module
+    CROSS JOIN unnest(module_unit.teaching_units) unit
+  GROUP BY
+    course_module.course
+)
+SELECT
+  coalesce(json_agg(json_build_object(
+    'id', course.id,
+    'name', course.name,
+    'abbrev', course.abbrev,
+    'modules', coalesce(course_modules.modules, '[]'),
+    'moduleManagement', coalesce(course_management.module_management, '[]'),
+    'teachingUnits', coalesce(course_units.teaching_units, '[]'))
+  ORDER BY course.name, course.id), '[]')
+FROM
+  courses.course course
+  LEFT JOIN course_modules ON course_modules.course = course.id
+  LEFT JOIN course_management ON course_management.course = course.id
+  LEFT JOIN course_units ON course_units.course = course.id
 $$;
 
 -- Returns the lecturers and POs of the course's modules, the latter merged by
