@@ -30,7 +30,6 @@ case class ParsedMetadata(
     location: ModuleLocation,
     pos: ParsedPOs,
     participants: Option[ModuleParticipants],
-    taughtWith: List[UUID],
     attendanceRequirement: Option[AttendanceRequirement],
     assessmentPrerequisite: Option[AssessmentPrerequisite]
 )

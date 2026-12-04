@@ -32,7 +32,6 @@ case class MetadataProtocol(
     examPhases: NonEmptyList[String],
     prerequisites: ModulePrerequisitesProtocol,
     po: ModulePOProtocol,
-    taughtWith: List[UUID],
     attendanceRequirement: Option[AttendanceRequirement],
     assessmentPrerequisite: Option[AssessmentPrerequisite]
 ) {

@@ -84,9 +84,9 @@ final class THKV1Parser extends MetadataParser {
       .take(
         ModuleParticipantsParser.parser.option
           .skip(zeroOrMoreSpaces)
-          .zip(ModuleTaughtWithParser.parser.option.map(_.getOrElse(Nil)))
+          .skip(ModuleTaughtWithParser.parser.option)
           .skip(zeroOrMoreSpaces)
-          .take(AttendanceRequirementParser.parser.option)
+          .zip(AttendanceRequirementParser.parser.option)
           .skip(zeroOrMoreSpaces)
           .take(AssessmentPrerequisiteParser.parser.option)
           .skip(zeroOrMoreSpaces)
@@ -110,7 +110,7 @@ final class THKV1Parser extends MetadataParser {
               status,
               location,
               pos,
-              (participants, taughtWith, attReq, assPre)
+              (participants, attReq, assPre)
             ) =>
           ParsedMetadata(
             id,
@@ -132,7 +132,6 @@ final class THKV1Parser extends MetadataParser {
             location,
             pos,
             participants,
-            taughtWith,
             attReq,
             assPre
           )

@@ -80,9 +80,9 @@ object RawModuleParser {
       .take(
         ModuleParticipantsParser.parser.option
           .skip(zeroOrMoreSpaces)
-          .zip(ModuleTaughtWithParser.parser.option.map(_.getOrElse(Nil)))
+          .skip(ModuleTaughtWithParser.parser.option)
           .skip(zeroOrMoreSpaces)
-          .take(AttendanceRequirementParser.parser.option)
+          .zip(AttendanceRequirementParser.parser.option)
           .skip(zeroOrMoreSpaces)
           .take(AssessmentPrerequisiteParser.parser.option)
           .skip(zeroOrMoreSpaces)
@@ -105,7 +105,7 @@ object RawModuleParser {
               status,
               location,
               pos,
-              (parts, taughtWiths, attReq, assPre),
+              (parts, attReq, assPre),
             ) =>
           (
             id,
@@ -129,7 +129,6 @@ object RawModuleParser {
               examPhases,
               prerequisites,
               pos,
-              taughtWiths,
               attReq,
               assPre
             )

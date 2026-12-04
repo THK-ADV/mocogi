@@ -63,7 +63,6 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
       ModuleLocation("", "", ""),
       ParsedPOs(Nil, Nil),
       None,
-      Nil,
       None,
       None
     )
@@ -548,7 +547,6 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
             )
           ),
           Some(ModuleParticipants(10, 20)),
-          Nil,
           None,
           None
         )
@@ -575,7 +573,6 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
             List(ModulePOOptional(sp, None, m2, partOfCatalog = false, List(2)))
           ),
           Some(ModuleParticipants(10, 20)),
-          Nil,
           None,
           None
         )
@@ -598,7 +595,6 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
         assert(res.location == vm1.location)
         assert(res.pos == vm1.pos)
         assert(res.participants == vm1.participants)
-        assert(res.taughtWith == vm1.taughtWith)
       }
 
       "fail if something is invalid" in {
@@ -631,7 +627,6 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
             )
           ),
           Some(ModuleParticipants(20, 15)),
-          Nil,
           None,
           None
         )

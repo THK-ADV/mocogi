@@ -94,7 +94,6 @@ Gibt ein Array von Modulen zurück. Ein Modul besteht aus
         - `instanceOf` (String): ID des generischen Moduls, auf das das Modul einzahlt (siehe [Modultypen](#modultypen))
         - `partOfCatalog` (Boolean): Ob das Modul im Modulhandbuch angezeigt werden soll. Default ist false, da es
           gesonderte WPF Listen gibt
-  - `taughtWith` (Array<String>): ID der Module, mit denen das Modul zusammen gelehrt wird
   - `attendanceRequirement` (Object oder null): Anwesenheitspflicht nach Prüfungsordnung. Sollte nur in Ausnahmefällen
     verwendet werden
     - `min` (String): Mindestpräsenzzeit als Zulassungsvoraussetzung zur (Teil) Modulprüfung

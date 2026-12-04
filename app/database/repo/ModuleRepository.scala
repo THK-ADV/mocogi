@@ -48,9 +48,6 @@ final class ModuleRepository @Inject() (
   private val modulePOOptionalTable =
     TableQuery[ModulePOOptionalTable]
 
-  private val moduleTaughtWithTable =
-    TableQuery[ModuleTaughtWithTable]
-
   protected val makeFilter: PartialFunction[(String, String), ModuleTable => Rep[
     Boolean
   ]] = {
@@ -235,7 +232,6 @@ final class ModuleRepository @Inject() (
 
   def deleteDependencies(moduleId: UUID) =
     for {
-      _ <- moduleTaughtWithTable.filter(_.module === moduleId).delete
       _ <- modulePOOptionalTable.filter(_.module === moduleId).delete
       _ <- modulePOMandatoryTable.filter(_.module === moduleId).delete
       _ <- moduleAssessmentMethodTable.filter(_.module === moduleId).delete
@@ -258,7 +254,6 @@ final class ModuleRepository @Inject() (
       _ <- moduleAssessmentMethodTable ++= methods
       _ <- modulePOMandatoryTable ++= poMandatory
       _ <- modulePOOptionalTable ++= poOptional
-      _ <- moduleTaughtWithTable ++= metadataTaughtWith(metadata)
     } yield ()
   }
 
@@ -291,9 +286,6 @@ final class ModuleRepository @Inject() (
       module.deContent,
       module.enContent
     )
-
-  private def metadataTaughtWith(metadata: Metadata): List[ModuleTaughtWithDbEntry] =
-    metadata.taughtWith.map(m => ModuleTaughtWithDbEntry(metadata.id, m.id))
 
   private def pos(metadata: Metadata): (List[ModulePOMandatoryDbEntry], List[ModulePOOptionalDbEntry]) = (
     metadata.pos.mandatory.map(po =>
@@ -380,14 +372,12 @@ final class ModuleRepository @Inject() (
           assessmentMethods <- moduleAssessmentMethodTable.filter(_.module.inSetBind(moduleIds)).result
           mandatoryPOs      <- modulePOMandatoryTable.filter(_.module.inSetBind(moduleIds)).result
           optionalPOs       <- modulePOOptionalTable.filter(_.module.inSetBind(moduleIds)).result
-          taughtWith        <- moduleTaughtWithTable.filter(_.module.inSetBind(moduleIds)).result
         } yield {
           val relationsByParent         = relations.groupMap(_.parent)(_.child)
           val responsibilitiesByModule  = responsibilities.groupBy(_.module)
           val assessmentMethodsByModule = assessmentMethods.groupBy(_.module)
           val mandatoryPOsByModule      = mandatoryPOs.groupBy(_.module)
           val optionalPOsByModule       = optionalPOs.groupBy(_.module)
-          val taughtWithByModule        = taughtWith.groupBy(_.module)
 
           // a module without any responsibility is incomplete and cannot be assembled
           val incomplete = modules.filterNot(module => responsibilitiesByModule.contains(module.id))
@@ -447,10 +437,6 @@ final class ModuleRepository @Inject() (
                     .toList
                 )
                 .map(ModuleRelationProtocol.apply)
-              val taughtWithModules = taughtWithByModule
-                .getOrElse(module.id, Seq.empty)
-                .map(_.moduleTaught)
-                .toSet
 
               (
                 ModuleProtocol(
@@ -475,7 +461,6 @@ final class ModuleRepository @Inject() (
                     module.examPhases,
                     ModulePrerequisitesProtocol(module.recommendedPrerequisites, module.requiredPrerequisites),
                     ModulePOProtocol(poMandatory.toList, poOptional.toList),
-                    taughtWithModules.toList,
                     module.attendanceRequirement,
                     module.assessmentPrerequisite
                   ),

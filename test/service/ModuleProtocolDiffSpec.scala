@@ -62,7 +62,6 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
           ModulePOOptionalProtocol("po4", None, uuid(4), true, Nil)
         )
       ),
-      List(uuid(5), uuid(6)),
       Some(AttendanceRequirement("min", "reason", "absence")),
       Some(AssessmentPrerequisite("modules", "reason"))
     ),
@@ -109,7 +108,6 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
     "metadata.prerequisites.required"      -> (_.focus(_.metadata.prerequisites.required).replace(None)),
     "metadata.po.mandatory"                -> (_.focus(_.metadata.po.mandatory).replace(Nil)),
     "metadata.po.optional"                 -> (_.focus(_.metadata.po.optional).replace(Nil)),
-    "metadata.taughtWith"                  -> (_.focus(_.metadata.taughtWith).replace(Nil)),
     "metadata.attendanceRequirement"       -> (_.focus(_.metadata.attendanceRequirement).replace(None)),
     "metadata.assessmentPrerequisite"      -> (_.focus(_.metadata.assessmentPrerequisite).replace(None)),
   )
@@ -172,8 +170,6 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
         .modify(_.map(_.focus(_.recommendedSemester).modify(_.reverse)).reverse)
         .focus(_.metadata.po.optional)
         .modify(_.map(_.focus(_.recommendedSemester).modify(_.reverse)).reverse)
-        .focus(_.metadata.taughtWith)
-        .modify(_.reverse)
         .focus(_.deContent.content)
         .modify(c => s" $c ")
         .focus(_.enContent.learningOutcome)

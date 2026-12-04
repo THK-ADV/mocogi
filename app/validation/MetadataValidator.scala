@@ -66,9 +66,6 @@ object MetadataValidator {
       Either.cond(errs.isEmpty, res, errs)
     }
 
-  def taughtWithValidator(lookup: Lookup): Validator[List[UUID], List[ModuleCore]] =
-    moduleValidator("taught with", lookup)
-
   def prerequisitesEntryValidator(
       label: String,
       lookup: Lookup
@@ -175,10 +172,6 @@ object MetadataValidator {
       lookup: Lookup
   ): Validator[ParsedMetadata, ModulePrerequisites] = prerequisitesValidator(lookup).pullback(_.prerequisites)
 
-  def taughtWithValidatorAdapter(
-      lookup: Lookup
-  ): Validator[ParsedMetadata, List[ModuleCore]] = taughtWithValidator(lookup).pullback(_.taughtWith)
-
   def workloadValidatorAdapter: Validator[ParsedMetadata, ModuleWorkload] =
     workloadValidator.pullback(a =>
       (a.workload, a.credits, (a.pos.mandatory.map(_.po.ectsFactor) ::: a.pos.optional.map(_.po.ectsFactor)).toSet)
@@ -204,14 +197,13 @@ object MetadataValidator {
       .zip(participantsValidatorAdapter)
       .zip(ectsValidatorAdapter)
       .zip(workloadValidatorAdapter)
-      .zip(taughtWithValidatorAdapter(lookup))
       .zip(prerequisitesValidatorAdapter(lookup))
       .zip(posValidatorAdapter(lookup))
       .zip(moduleRelationValidatorAdapter(lookup, graph))
       .map {
         case (
               m,
-              (((((((((t, abbrev), am), part), ects), wl), tw), pre), pos), rel)
+              ((((((((t, abbrev), am), part), ects), wl), pre), pos), rel)
             ) =>
           Metadata(
             m.id,
@@ -233,7 +225,6 @@ object MetadataValidator {
             m.location,
             pos,
             part,
-            tw,
             m.attendanceRequirement,
             m.assessmentPrerequisite
           )

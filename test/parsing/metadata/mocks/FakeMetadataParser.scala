@@ -50,7 +50,6 @@ class FakeMetadataParser extends MetadataParser {
         ModuleLocation("", "", ""),
         ParsedPOs(Nil, Nil),
         None,
-        Nil,
         None,
         None
       )

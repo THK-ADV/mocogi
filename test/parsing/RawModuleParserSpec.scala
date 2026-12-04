@@ -76,7 +76,6 @@ final class RawModuleParserSpec extends AnyWordSpec with EitherValues with Optio
       assert(
         metadata.participants.value == ModuleParticipants(4, 20)
       )
-      assert(metadata.taughtWith.isEmpty)
       assert(deContent.learningOutcome == "Programmieren lernen")
       assert(enContent.learningOutcome == "Learn to code")
       assert(deContent.content == "- Klassen\n- Vererbung\n- Polymorphie")
@@ -147,11 +146,6 @@ final class RawModuleParserSpec extends AnyWordSpec with EitherValues with Optio
       assert(metadata.po.optional.isEmpty)
       assert(
         metadata.participants.value == ModuleParticipants(4, 20)
-      )
-      assert(
-        metadata.taughtWith == List(
-          UUID.fromString("d1cecfbc-a314-42f6-99b3-be92f22c3295")
-        )
       )
       assert(deContent.learningOutcome == "")
       assert(enContent.learningOutcome == "")
@@ -228,7 +222,6 @@ final class RawModuleParserSpec extends AnyWordSpec with EitherValues with Optio
       assert(
         metadata.participants.value == ModuleParticipants(4, 20)
       )
-      assert(metadata.taughtWith.isEmpty)
       assert(deContent.learningOutcome == "")
       assert(enContent.learningOutcome == "")
       assert(deContent.content == "")

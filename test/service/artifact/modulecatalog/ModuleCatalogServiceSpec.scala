@@ -51,7 +51,6 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         NonEmptyList.one(ExamPhase.none.id),
         ModulePrerequisitesProtocol(None, None),
         ModulePOProtocol(mandatory, optional),
-        Nil,
         None,
         None
       ),

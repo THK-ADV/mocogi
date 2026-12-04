@@ -43,18 +43,6 @@ final class ModuleRepositorySpec extends AnyFunSuite with Matchers with OptionVa
     module.metadata.po.mandatory.map(_.po).toSet shouldBe Set("inf_inf2", "inf_itm2", "inf_mi4", "inf_wi5")
   }
 
-  test("retrieve resolves taught with to the counterpart module") {
-    import MyPostgresProfile.api.*
-    val relations = TestDb.runSync(TableQuery[table.ModuleTaughtWithTable].result)
-    assume(relations.nonEmpty, "expected taught with relations in the test database")
-
-    val relation = relations.head
-    val module   = await(repository.all(Map("id" -> Seq(relation.module.toString)))).head._1
-
-    module.metadata.taughtWith should contain(relation.moduleTaught)
-    module.metadata.taughtWith should not contain relation.module
-  }
-
   test("retrieve returns an empty result for an unknown module") {
     val result = await(repository.all(Map("id" -> Seq(UUID.randomUUID().toString))))
 

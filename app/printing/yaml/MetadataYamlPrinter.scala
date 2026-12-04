@@ -71,7 +71,6 @@ final class MetadataYamlPrinter(identLevel: Int) {
           .skipOpt(NonEmptyList.fromList(metadata.po.mandatory).map(poMandatory))
           .skipOpt(NonEmptyList.fromList(metadata.po.optional).map(poOptional))
           .skipOpt(metadata.participants.map(participants))
-          .skipOpt(NonEmptyList.fromList(metadata.taughtWith).map(taughtWith))
           .skipOpt(metadata.attendanceRequirement.map(attendanceRequirement))
           .skipOpt(metadata.assessmentPrerequisite.map(assessmentPrerequisite))
           .skip(closer())
@@ -357,14 +356,6 @@ final class MetadataYamlPrinter(identLevel: Int) {
           .repeat(identLevel)
           .skip(entry(ModuleParticipantsParser.maxKey, value.max.toString))
       )
-
-  def taughtWith(value: NonEmptyList[UUID]) =
-    list(
-      prefix(s"${ModuleTaughtWithParser.key}:"),
-      value,
-      ModuleTaughtWithParser.modulePrefix.dropRight(1),
-      0
-    )
 
   private def printPo(po: String, spec: Option[String]) = {
     val podId = spec match

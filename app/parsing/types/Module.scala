@@ -77,8 +77,6 @@ case class Module(
       )
       .modify(_.sortBy(_.id))
 
-  private def taughtWith = GenLens[Module](_.metadata.taughtWith).modify(_.sortBy(_.id))
-
   private def content =
     Traversal
       .applyN(
@@ -94,7 +92,6 @@ case class Module(
       .andThen(poMandatory)
       .andThen(poOptional)
       .andThen(identities)
-      .andThen(taughtWith)
       .andThen(content)
       .apply(this)
 
@@ -144,7 +141,6 @@ case class Module(
             )
           )
         ),
-        m.taughtWith.map(_.id),
         m.attendanceRequirement,
         m.assessmentPrerequisite
       ),

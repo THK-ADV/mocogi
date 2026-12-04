@@ -63,7 +63,6 @@ object ModuleProtocolDiff {
     Field("metadata.prerequisites.required", _.metadata.prerequisites.required),
     Field("metadata.po.mandatory", _.metadata.po.mandatory),
     Field("metadata.po.optional", _.metadata.po.optional),
-    Field("metadata.taughtWith", _.metadata.taughtWith),
     Field("metadata.attendanceRequirement", _.metadata.attendanceRequirement),
     Field("metadata.assessmentPrerequisite", _.metadata.assessmentPrerequisite),
   )

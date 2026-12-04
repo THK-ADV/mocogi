@@ -64,7 +64,6 @@ final class ExamLoadCSVPrinterSpec extends AnyWordSpec with Matchers {
       examPhases = NonEmptyList.one(ExamPhase.none.id),
       prerequisites = ModulePrerequisitesProtocol(None, None),
       po = ModulePOProtocol(Nil, Nil),
-      taughtWith = Nil,
       attendanceRequirement = attendanceRequirement,
       assessmentPrerequisite = assessmentPrerequisite
     )
