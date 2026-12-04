@@ -93,7 +93,7 @@ final class ModuleRepository @Inject() (
     // another parent of the same batch without violating the unique constraint on module_relation
     val actions = for {
       oldChildren <- moduleRelationTable.filter(_.parent.inSet(ids)).map(_.child).result
-      _           <- reconcilingExams(ids ++ oldChildren ++ newChildren)(
+      _           <- reconcilingExamsAndCourses(ids ++ oldChildren ++ newChildren)(
         DBIO.sequence(upsertActions) >> DBIO.sequence(deleteDependencyActions) >> DBIO.sequence(createDependencyActions)
       )
     } yield ()
@@ -101,20 +101,22 @@ final class ModuleRepository @Inject() (
   }
 
   /**
-   * Runs the module sync or deletion `sync` and then reconciles the exam assignments of the given modules, see
-   * `exams.reconcile_module_exams`. Whether a module has own exams depends on its type and relations, which only syncs
-   * and deletions change. The module rows are locked first, which serializes with exam writes, before the modules with
-   * own exams are read.
+   * Runs the module sync or deletion `sync` and then reconciles the exam and course assignments of the given modules,
+   * see `exams.reconcile_module_exams` and `courses.reconcile_module_courses`. Whether a module has own exams or
+   * courses depends on its type and relations, which only syncs and deletions change. The module rows are locked first,
+   * which serializes with exam and course writes, before the modules with own exams and courses are read.
    */
-  def reconcilingExams[A](modules: Seq[UUID])(sync: DBIO[A]): DBIO[A] = {
+  def reconcilingExamsAndCourses[A](modules: Seq[UUID])(sync: DBIO[A]): DBIO[A] = {
     import database.MyPostgresProfile.MyAPI.setUUIDArray
     val affected = tableQuery.filter(_.id.inSet(modules))
     for {
-      _      <- affected.sortBy(_.id).map(_.id).forUpdate.result
-      owning <- affected.filter(_.hasOwnExams).map(_.id).result
-      result <- sync
-      _      <- sql"SELECT exams.reconcile_module_exams(${modules.toList}::uuid[], ${owning.toList}::uuid[])"
-        .as[Option[String]]
+      _             <- affected.sortBy(_.id).map(_.id).forUpdate.result
+      owningExams   <- affected.filter(_.hasOwnExams).map(_.id).result
+      owningCourses <- affected.filter(_.hasOwnCourses).map(_.id).result
+      result        <- sync
+      _             <- sql"""SELECT exams.reconcile_module_exams(${modules.toList}::uuid[], ${owningExams.toList}::uuid[]),
+                                 courses.reconcile_module_courses(${modules.toList}::uuid[], ${owningCourses.toList}::uuid[])"""
+        .as[(Option[String], Option[String])]
     } yield result
   }
 

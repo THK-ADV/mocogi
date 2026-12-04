@@ -5,6 +5,7 @@ enum Schema(val name: String) {
   case Modules  extends Schema("modules")
   case Schedule extends Schema("schedule")
   case Exams    extends Schema("exams")
+  case Courses  extends Schema("courses")
 
   override def toString = this.name
 }

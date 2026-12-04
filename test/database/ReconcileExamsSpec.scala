@@ -12,7 +12,7 @@ import play.api.db.slick.DatabaseConfigProvider
 import slick.basic.BasicProfile
 import slick.basic.DatabaseConfig
 
-/** Integration tests of [[ModuleRepository.reconcilingExams]] and [[ModuleTable.hasOwnExams]]. */
+/** Integration tests of [[ModuleRepository.reconcilingExamsAndCourses]] and [[ModuleTable.hasOwnExams]]. */
 final class ReconcileExamsSpec extends ExamFixtures {
 
   protected def idPrefix = 3
@@ -24,8 +24,8 @@ final class ReconcileExamsSpec extends ExamFixtures {
   private val generic       = id(3)
   private val gainedOwn     = id(4) // was a child of parent without exams, relation removed
   private val named         = id(5)
-  private val untouchedKid  = id(6) // stale exams of a child, not passed to reconcilingExams
-  private val untouchedGen  = id(7) // stale exams of a generic module, not passed to reconcilingExams
+  private val untouchedKid  = id(6) // stale exams of a child, not passed to reconcilingExamsAndCourses
+  private val untouchedGen  = id(7) // stale exams of a generic module, not passed to reconcilingExamsAndCourses
   private val lostAll       = id(8) // has own exams, but no assignment
   private val all           = List(parent, becameChild, generic, gainedOwn, named, untouchedKid, untouchedGen, lostAll)
   private val reconciled    = List(parent, becameChild, generic, gainedOwn, named, lostAll)
@@ -85,7 +85,7 @@ final class ReconcileExamsSpec extends ExamFixtures {
   }
 
   test("removes exams of child and generic modules, adds one named after a module that gained own exams") {
-    val result = rollback(fixtures >> repository.reconcilingExams(reconciled)(sync) >> exams)
+    val result = rollback(fixtures >> repository.reconcilingExamsAndCourses(reconciled)(sync) >> exams)
 
     result shouldBe (reconciledAll ++ staleExams).sortBy(identity)
   }
@@ -93,9 +93,9 @@ final class ReconcileExamsSpec extends ExamFixtures {
   test("is idempotent and leaves modules that are not given untouched") {
     val (first, second) = rollback(for {
       _      <- fixtures
-      _      <- repository.reconcilingExams(reconciled)(sync)
+      _      <- repository.reconcilingExamsAndCourses(reconciled)(sync)
       first  <- exams
-      _      <- repository.reconcilingExams(reconciled)(DBIO.unit)
+      _      <- repository.reconcilingExamsAndCourses(reconciled)(DBIO.unit)
       second <- exams
     } yield (first, second))
 
@@ -107,7 +107,7 @@ final class ReconcileExamsSpec extends ExamFixtures {
     val (before, after) = rollback(for {
       _      <- fixtures
       before <- exams
-      _      <- repository.reconcilingExams(Nil)(DBIO.unit)
+      _      <- repository.reconcilingExamsAndCourses(Nil)(DBIO.unit)
       after  <- exams
     } yield (before, after))
 

@@ -12,6 +12,8 @@ DROP FUNCTION IF EXISTS resolve_po_relationships;
 
 DROP FUNCTION IF EXISTS resolve_taught_with;
 
+DROP FUNCTION IF EXISTS modules.resolve_taught_with;
+
 DROP FUNCTION IF EXISTS resolve_module_relation;
 
 DROP FUNCTION IF EXISTS get_module_details;
@@ -183,22 +185,6 @@ CREATE OR REPLACE FUNCTION modules.resolve_po_relationships(module_id uuid)
     mpo.module = module_id), '[]'::jsonb) AS po_optional;
 $$;
 
--- Returns the modules that are taught together with the given module as compact
--- module references.
-CREATE OR REPLACE FUNCTION modules.resolve_taught_with(module_id uuid)
-  RETURNS jsonb
-  LANGUAGE sql
-  STABLE
-  AS $$
-  SELECT
-    coalesce(jsonb_agg(modules.module_to_json_short(m)), '[]'::jsonb)
-  FROM
-    modules.module_taught_with AS mtw
-    JOIN modules.module AS m ON m.id = mtw.module_taught
-  WHERE
-    mtw.module = module_id;
-$$;
-
 -- Resolves the parent/child relationship metadata for a module into the small
 -- relation payload consumed by the frontend.
 CREATE OR REPLACE FUNCTION modules.resolve_module_relation(module_id uuid)
@@ -229,7 +215,7 @@ CREATE OR REPLACE FUNCTION modules.get_module_details(module_id uuid)
   STABLE
   AS $$
   SELECT
-    jsonb_build_object('id', b.id, 'lastModified', b.last_modified, 'title', b.title, 'abbreviation', b.abbrev, 'moduleType', json_build_object('label', b.moduletypelabel, 'id', b.module_type), 'ects', b.ects, 'language', json_build_object('id', b.language, 'label', b.languagelabel), 'duration', b.duration, 'season', b.seasonlabel, 'workload', b.workload, 'status', json_build_object('label', b.statuslabel, 'id', b.status), 'location', b.locationlabel, 'firstExaminer', b.firstexaminer, 'secondExaminer', b.secondexaminer, 'examPhases', b.exam_phases, 'participants', b.participants, 'recommendedPrerequisites', modules.resolve_prereqs(b.recommended_prerequisites), 'requiredPrerequisites', modules.resolve_prereqs(b.required_prerequisites), 'deContent', jsonb_build_object('learningOutcome', b.learning_outcome_de, 'moduleContent', b.module_content_de, 'learningMethods', b.learning_methods_de, 'literature', b.literature_de, 'particularities', b.particularities_de), 'enContent', jsonb_build_object('learningOutcome', b.learning_outcome_en, 'moduleContent', b.module_content_en, 'learningMethods', b.learning_methods_en, 'literature', b.literature_en, 'particularities', b.particularities_en), 'moduleManagement', coalesce(resp.module_management, '[]'::jsonb), 'lecturer', coalesce(resp.lecturer, '[]'::jsonb), 'assessments', modules.resolve_assessment_methods(b.id), 'poMandatory', po.po_mandatory, 'poOptional', po.po_optional, 'taughtWith', modules.resolve_taught_with(b.id), 'moduleRelation', modules.resolve_module_relation(b.id), 'attendanceRequirement', b.attendance_requirement, 'assessmentPrerequisite', b.assessment_prerequisite)
+    jsonb_build_object('id', b.id, 'lastModified', b.last_modified, 'title', b.title, 'abbreviation', b.abbrev, 'moduleType', json_build_object('label', b.moduletypelabel, 'id', b.module_type), 'ects', b.ects, 'language', json_build_object('id', b.language, 'label', b.languagelabel), 'duration', b.duration, 'season', b.seasonlabel, 'workload', b.workload, 'status', json_build_object('label', b.statuslabel, 'id', b.status), 'location', b.locationlabel, 'firstExaminer', b.firstexaminer, 'secondExaminer', b.secondexaminer, 'examPhases', b.exam_phases, 'participants', b.participants, 'recommendedPrerequisites', modules.resolve_prereqs(b.recommended_prerequisites), 'requiredPrerequisites', modules.resolve_prereqs(b.required_prerequisites), 'deContent', jsonb_build_object('learningOutcome', b.learning_outcome_de, 'moduleContent', b.module_content_de, 'learningMethods', b.learning_methods_de, 'literature', b.literature_de, 'particularities', b.particularities_de), 'enContent', jsonb_build_object('learningOutcome', b.learning_outcome_en, 'moduleContent', b.module_content_en, 'learningMethods', b.learning_methods_en, 'literature', b.literature_en, 'particularities', b.particularities_en), 'moduleManagement', coalesce(resp.module_management, '[]'::jsonb), 'lecturer', coalesce(resp.lecturer, '[]'::jsonb), 'assessments', modules.resolve_assessment_methods(b.id), 'poMandatory', po.po_mandatory, 'poOptional', po.po_optional, 'moduleRelation', modules.resolve_module_relation(b.id), 'attendanceRequirement', b.attendance_requirement, 'assessmentPrerequisite', b.assessment_prerequisite)
   FROM(
     SELECT
       m.*,
@@ -2807,3 +2793,231 @@ ON CONFLICT(exam_entry,
       1;
 $$;
 
+
+-- Returns per given module its reference for the course management with its
+-- module managers sorted by label and id.
+CREATE OR REPLACE FUNCTION courses.module_refs(p_modules uuid[])
+  RETURNS TABLE (
+    id uuid,
+    title text,
+    ref jsonb)
+  LANGUAGE sql
+  STABLE
+  AS $$
+  WITH management AS (
+    SELECT
+      responsibility.module,
+      jsonb_agg(jsonb_build_object(
+        'id', manager.id,
+        'label', manager.label)
+      ORDER BY manager.label, manager.id) AS managers
+    FROM
+      modules.module_responsibility responsibility
+      CROSS JOIN LATERAL (
+        SELECT
+          identity.id,
+          CASE WHEN identity.kind = 'person' THEN
+            identity.lastname
+          ELSE
+            identity.title
+          END AS label
+        FROM
+          core.identity identity
+        WHERE
+          identity.id = responsibility.identity) manager
+    WHERE
+      responsibility.module = ANY (p_modules)
+      AND responsibility.responsibility_type = 'module_management'
+    GROUP BY
+      responsibility.module
+)
+  SELECT
+    module.id,
+    module.title,
+    jsonb_build_object(
+      'id', module.id,
+      'title', module.title,
+      'abbrev', module.abbrev,
+      'ects', module.ects,
+      'status', module.status,
+      'moduleManagement', coalesce(management.managers, '[]'))
+  FROM
+    modules.module module
+    LEFT JOIN management ON management.module = module.id
+  WHERE
+    module.id = ANY (p_modules);
+$$;
+
+-- Returns the courses with their modules sorted by name and id, all if p_ids
+-- is NULL. Modules are sorted by title and id.
+CREATE OR REPLACE FUNCTION courses.get_courses(p_ids uuid[])
+  RETURNS jsonb
+  LANGUAGE sql
+  STABLE
+  AS $$
+  WITH selected AS (
+    SELECT
+      *
+    FROM
+      courses.course course
+    WHERE
+      p_ids IS NULL
+      OR course.id = ANY (p_ids)
+),
+assigned AS (
+  SELECT
+    assignment.course,
+    assignment.module
+  FROM
+    selected
+    JOIN courses.course_module assignment ON assignment.course = selected.id
+),
+course_modules AS (
+  SELECT
+    assigned.course,
+    jsonb_agg(module_ref.ref ORDER BY module_ref.title, module_ref.id) AS modules
+  FROM
+    assigned
+    JOIN courses.module_refs((
+        SELECT
+          array_agg(DISTINCT assigned.module)
+        FROM assigned)) module_ref ON module_ref.id = assigned.module
+  GROUP BY
+    assigned.course
+)
+SELECT
+  coalesce(jsonb_agg(jsonb_build_object(
+    'id', selected.id,
+    'name', selected.name,
+    'abbrev', selected.abbrev,
+    'phase', selected.phase,
+    'modules', coalesce(course_modules.modules, '[]'))
+  ORDER BY selected.name, selected.id), '[]')
+FROM
+  selected
+  LEFT JOIN course_modules ON course_modules.course = selected.id
+$$;
+
+-- Returns the active modules with own courses (neither generic nor child
+-- modules) without any course, sorted by title and id.
+CREATE OR REPLACE FUNCTION courses.modules_without_course()
+  RETURNS jsonb
+  LANGUAGE sql
+  STABLE
+  AS $$
+  SELECT
+    coalesce(jsonb_agg(module_ref.ref ORDER BY module_ref.title, module_ref.id), '[]')
+  FROM
+    courses.module_refs(ARRAY (
+        SELECT
+          module.id
+        FROM modules.module module
+        WHERE
+          module.status = 'active'
+          AND module.module_type <> 'generic_module'
+          AND NOT EXISTS (
+            SELECT
+            FROM
+              modules.module_relation relation
+            WHERE
+              relation.child = module.id)
+            AND NOT EXISTS (
+              SELECT
+              FROM
+                courses.course_module assignment
+              WHERE
+                assignment.module = module.id))) module_ref
+$$;
+
+-- Reconciles the course assignments of the given live modules after a module
+-- sync or deletion changed their types or relations. p_owning are those that
+-- had own courses before. Modules without own courses (generic or child
+-- modules) lose their assignments, modules that gained own courses get a
+-- course over the whole semester named after them unless they are assigned
+-- already, and the others keep their assignments, even none.
+CREATE OR REPLACE FUNCTION courses.reconcile_module_courses(p_modules uuid[], p_owning uuid[])
+  RETURNS void
+  LANGUAGE sql
+  AS $$
+  DELETE FROM courses.course_module assignment USING modules.module module
+  WHERE module.id = assignment.module
+    AND module.id = ANY (p_modules)
+    AND (module.module_type = 'generic_module'
+      OR EXISTS (
+        SELECT
+        FROM
+          modules.module_relation relation
+        WHERE
+          relation.child = module.id));
+  WITH gained AS (
+    SELECT
+      gen_random_uuid() AS course,
+      module.id AS module,
+      module.title,
+      module.abbrev
+    FROM
+      modules.module module
+    WHERE
+      module.id = ANY (p_modules)
+      AND module.id <> ALL (p_owning)
+      AND module.module_type <> 'generic_module'
+      AND NOT EXISTS (
+        SELECT
+        FROM
+          modules.module_relation relation
+        WHERE
+          relation.child = module.id)
+        AND NOT EXISTS (
+          SELECT
+          FROM
+            courses.course_module assignment
+          WHERE
+            assignment.module = module.id)
+),
+created AS (
+INSERT INTO courses.course(id, name, abbrev, phase)
+  SELECT
+    course,
+    title,
+    abbrev,
+    'full'
+  FROM
+    gained)
+  INSERT INTO courses.course_module(course, module)
+  SELECT
+    course,
+    module
+  FROM
+    gained;
+$$;
+
+-- Merges the source courses into the target course, which gets name, abbrev
+-- and phase and the modules of all of them. Only rows that change are
+-- written. The sources are deleted. The caller locks the courses and
+-- validates the ids.
+CREATE OR REPLACE FUNCTION courses.merge_courses(p_target uuid, p_sources uuid[], p_name text, p_abbrev text, p_phase text)
+  RETURNS void
+  LANGUAGE sql
+  AS $$
+  UPDATE
+    courses.course
+  SET
+    name = p_name,
+    abbrev = p_abbrev,
+    phase = p_phase
+  WHERE
+    id = p_target
+    AND (name, abbrev, phase) IS DISTINCT FROM (p_name, p_abbrev, p_phase);
+  INSERT INTO courses.course_module(course, module)
+  SELECT DISTINCT
+    p_target,
+    source_assignment.module
+  FROM
+    courses.course_module source_assignment
+  WHERE
+    source_assignment.course = ANY (p_sources)
+  ON CONFLICT
+    DO NOTHING;
+  DELETE FROM courses.course
+  WHERE id = ANY (p_sources);
+$$;

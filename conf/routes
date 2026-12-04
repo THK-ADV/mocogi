@@ -166,6 +166,14 @@ POST          /exams/merge                                                      
 PUT           /exams/:id                                                                  controllers.ExamController.update(id: java.util.UUID)
 DELETE        /exams/:id                                                                  controllers.ExamController.delete(id: java.util.UUID)
 
+# Courses
+
+GET           /courses                                                                    controllers.CourseController.all()
+POST          /courses                                                                    controllers.CourseController.create()
+POST          /courses/merge                                                              controllers.CourseController.merge()
+PUT           /courses/:id                                                                controllers.CourseController.update(id: java.util.UUID)
+DELETE        /courses/:id                                                                controllers.CourseController.delete(id: java.util.UUID)
+
 # Exam Planning
 
 GET           /examPool                                                                   controllers.schedule.ExamPlanController.pool()
