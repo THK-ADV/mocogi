@@ -10,7 +10,9 @@ import parser.ParserOps.P0
 import parsing.multipleValueParser
 import parsing.uuidParser
 
-@deprecated("Parses the obsolete taught_with key, which modules may still carry. Its value is discarded, since courses model modules taught together.")
+@deprecated(
+  "Parses the obsolete taught_with key, which modules may still carry. Its value is discarded, since courses model modules taught together."
+)
 object ModuleTaughtWithParser {
   def key          = "taught_with"
   def modulePrefix = "module."

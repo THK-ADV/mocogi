@@ -12,8 +12,11 @@ import play.api.db.slick.DatabaseConfigProvider
 import slick.basic.BasicProfile
 import slick.basic.DatabaseConfig
 
-/** Integration tests of [[ModuleRepository.reconcilingExamsAndCourses]] and [[ModuleTable.hasOwnExams]]. */
-final class ReconcileExamsSpec extends ExamFixtures {
+/**
+ * Integration tests of [[ModuleRepository.reconcilingExamsAndCourses]], [[ModuleTable.hasOwnExams]] and
+ * [[ModuleTable.hasOwnCourses]].
+ */
+final class ReconcileExamsSpec extends CourseFixtures {
 
   protected def idPrefix = 3
 
@@ -67,6 +70,23 @@ final class ReconcileExamsSpec extends ExamFixtures {
           WHERE assignment.module = ANY ($all::uuid[])
           ORDER BY 1, 2""".as[(String, String)].map(_.map((m, n) => (UUID.fromString(m), n)).toList)
 
+  /** The courses of the modules before the sync, like their exams. */
+  private val courseFixtures = DBIO.seq(
+    course(id(201), "Parent", parent),
+    course(id(202), "Became Child", becameChild),
+    course(id(203), "Shared", becameChild, generic, named),
+    course(id(204), "Named", named),
+    course(id(205), "Generic", generic),
+    course(id(206), "Stale Child", untouchedKid),
+    course(id(207), "Stale", untouchedGen)
+  )
+
+  private val courses: DBIO[List[(UUID, String, String)]] =
+    sql"""SELECT assignment.module::text, course.name, course.phase
+          FROM courses.course_module assignment JOIN courses.course course ON course.id = assignment.course
+          WHERE assignment.module = ANY ($all::uuid[])
+          ORDER BY 1, 2""".as[(String, String, String)].map(_.map((m, n, p) => (UUID.fromString(m), n, p)).toList)
+
   test("hasOwnExams is false for child and generic modules only") {
     val result = rollback(
       fixtures >> sync >> TableQuery[ModuleTable].filter(_.id.inSet(all)).map(m => (m.id, m.hasOwnExams)).result
@@ -101,6 +121,35 @@ final class ReconcileExamsSpec extends ExamFixtures {
 
     second shouldBe first
     first.filter(e => unreconciled(e._1)) shouldBe staleExams
+  }
+
+  test("hasOwnCourses is false for child and generic modules only") {
+    val result = rollback(
+      fixtures >> sync >> TableQuery[ModuleTable].filter(_.id.inSet(all)).map(m => (m.id, m.hasOwnCourses)).result
+    )
+
+    result.filter(_._2).map(_._1).toSet shouldBe Set(parent, gainedOwn, named, lostAll)
+  }
+
+  test("removes courses of child and generic modules, adds one named after a module that gained own courses") {
+    val (first, second) = rollback(for {
+      _      <- fixtures >> courseFixtures
+      _      <- repository.reconcilingExamsAndCourses(reconciled)(sync)
+      first  <- courses
+      _      <- repository.reconcilingExamsAndCourses(reconciled)(DBIO.unit)
+      second <- courses
+    } yield (first, second))
+
+    // stale assignments of modules that are not given stay, lostAll keeps having none
+    first shouldBe List(
+      parent       -> "Parent",
+      gainedOwn    -> "Gained Own",
+      named        -> "Named",
+      named        -> "Shared",
+      untouchedKid -> "Stale Child",
+      untouchedGen -> "Stale"
+    ).map((m, n) => (m, n, "full")).sortBy(identity)
+    second shouldBe first
   }
 
   test("an empty argument changes nothing") {
