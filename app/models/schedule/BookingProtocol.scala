@@ -16,7 +16,7 @@ case class BookingProtocol(
     lecturer: List[String],
     start: Instant,
     end: Instant,
-    module: Option[UUID],
+    course: Option[UUID],
     courseType: Option[CourseType],
     po: Option[JsValue]
 )

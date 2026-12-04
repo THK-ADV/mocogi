@@ -4,8 +4,11 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+import scala.concurrent.duration.*
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.util.Success
+import scala.util.Try
 
 import auth.AuthorizationAction
 import controllers.actions.UserRequest
@@ -22,6 +25,7 @@ import security.ClientErrorResponse
 final class CourseController @Inject() (
     cc: ControllerComponents,
     repo: CourseRepository,
+    cache: ResourceCache,
     auth: AuthorizationAction,
     val permissionRepository: PermissionRepository,
     val clientErrors: ClientErrorResponse,
@@ -35,11 +39,19 @@ final class CourseController @Inject() (
   def all() =
     auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async((_: UserRequest[AnyContent]) => repo.all().map(Ok(_)))
 
+  /** All courses with the ids of their modules, the options of schedule filters and editors. */
+  def options() = cache("courses", 15.minutes)(Action.async(_ => repo.options().map(Ok(_).as(JSON))))
+
+  /** Lecturers and POs of the course's modules as defaults of its schedule entries. */
+  def defaults(id: UUID) = Action.async(_ => repo.defaults(id).map(_.fold(notFound(id))(Ok(_))))
+
   def create() =
     auth(parse.json[CourseInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
       (r: UserRequest[CourseInput]) =>
         val c = r.body
-        validated(c)((name, abbrev) => repo.create(name, abbrev, c.phase, c.modules.toSet).map(Created(_)))
+        validated(c)((name, abbrev) =>
+          repo.create(name, abbrev, c.phase, c.modules.toSet).andThen(invalidate).map(Created(_))
+        )
     }
 
   def update(id: UUID) =
@@ -47,13 +59,17 @@ final class CourseController @Inject() (
       (r: UserRequest[CourseInput]) =>
         val c = r.body
         validated(c)((name, abbrev) =>
-          repo.update(id, name, abbrev, c.phase, c.modules.toSet).map(_.fold(notFound(id))(Ok(_)))
+          repo.update(id, name, abbrev, c.phase, c.modules.toSet).andThen(invalidate).map(_.fold(notFound(id))(Ok(_)))
         )
     }
 
   def delete(id: UUID) =
     auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
-      repo.delete(id).map(if _ then NoContent else notFound(id))
+      repo.delete(id).andThen(invalidate).map {
+        case Some(true)  => NoContent
+        case Some(false) => Conflict(Json.obj("message" -> s"course $id is referenced by a schedule entry or booking"))
+        case None        => notFound(id)
+      }
     }
 
   def merge() =
@@ -68,6 +84,7 @@ final class CourseController @Inject() (
             (name, abbrev) =>
               repo
                 .merge(m.target, m.sources.toSet, name, abbrev, m.phase)
+                .andThen(invalidate)
                 .map(if _ then NoContent else NotFound(Json.obj("message" -> "course not found")))
           )
     }
@@ -80,6 +97,10 @@ final class CourseController @Inject() (
         e => Future.successful(badRequest(e)),
         (name, abbrev) => f(name, abbrev).recover { case e: IllegalArgumentException => badRequest(e.getMessage) }
       )
+
+  private def invalidate[A]: PartialFunction[Try[A], Unit] = {
+    case Success(_) => cache.invalidate("courses")
+  }
 
   private def badRequest(message: String) = BadRequest(Json.obj("message" -> message))
 

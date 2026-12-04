@@ -169,6 +169,8 @@ DELETE        /exams/:id                                                        
 # Courses
 
 GET           /courses                                                                    controllers.CourseController.all()
+GET           /courses/options                                                            controllers.CourseController.options()
+GET           /courses/:id/defaults                                                       controllers.CourseController.defaults(id: java.util.UUID)
 POST          /courses                                                                    controllers.CourseController.create()
 POST          /courses/merge                                                              controllers.CourseController.merge()
 PUT           /courses/:id                                                                controllers.CourseController.update(id: java.util.UUID)

@@ -13,7 +13,7 @@ import slick.jdbc.PostgresProfile.api.*
 private[database] case class ScheduleEntryDbEntry(
     id: UUID,
     seriesId: ScheduleEntrySeriesId,
-    module: UUID,
+    course: UUID,
     courseType: CourseType,
     rooms: List[UUID],
     lecturer: List[String],
@@ -40,7 +40,7 @@ private[database] final class ScheduleEntryTable(tag: Tag)
 
   def end = column[Instant]("end")
 
-  def module = column[UUID]("module")
+  def course = column[UUID]("course")
 
   def courseType = column[CourseType]("course_type")
 
@@ -58,7 +58,7 @@ private[database] final class ScheduleEntryTable(tag: Tag)
     (
       id,
       seriesId,
-      module,
+      course,
       courseType,
       rooms,
       lecturer,

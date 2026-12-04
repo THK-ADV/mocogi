@@ -102,7 +102,7 @@ final class BookingRepository @Inject() (
           lecturer = booking.lecturer,
           start = start,
           end = end,
-          module = booking.module,
+          course = booking.course,
           courseType = booking.courseType,
           po = booking.po,
           updatedAt = now
@@ -142,7 +142,7 @@ final class BookingRepository @Inject() (
       p.lecturer,
       p.start,
       p.end,
-      p.module,
+      p.course,
       p.courseType,
       p.po,
       createdBy,

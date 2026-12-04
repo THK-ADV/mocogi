@@ -125,8 +125,8 @@ final class SchedulePlanDraftRepository @Inject() (
       _     <- ensureActiveScheduleDraft(planDraftId)
       count <- scheduleDrafts
         .filter(e => e.planDraft === planDraftId && e.id === entryId)
-        .map(e => (e.module, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
-        .update((p.module, p.courseType, p.rooms, p.lecturer, p.start, p.end, p.po))
+        .map(e => (e.course, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
+        .update((p.course, p.courseType, p.rooms, p.lecturer, p.start, p.end, p.po))
       _  <- requireUpdated(count, "failed to update schedule entry draft")
       _  <- touch(planDraftId)
       xs <- sql"select schedule.get_schedule_entry_drafts(${List(entryId)})".as[String].head
@@ -165,7 +165,7 @@ final class SchedulePlanDraftRepository @Inject() (
       updated        = entries.map { entry =>
         val (nextStart, nextEnd) = setSeriesTimes(entry.start, entry.end)
         entry.copy(
-          module = p.module,
+          course = p.course,
           courseType = p.courseType,
           rooms = p.rooms,
           lecturer = p.lecturer,
@@ -178,10 +178,10 @@ final class SchedulePlanDraftRepository @Inject() (
         case (oldEntry, newEntry) =>
           scheduleDrafts
             .filter(e => e.planDraft === planDraftId && e.id === oldEntry.id)
-            .map(e => (e.module, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
+            .map(e => (e.course, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
             .update(
               (
-                newEntry.module,
+                newEntry.course,
                 newEntry.courseType,
                 newEntry.rooms,
                 newEntry.lecturer,
@@ -249,7 +249,7 @@ final class SchedulePlanDraftRepository @Inject() (
         ScheduleEntryDbEntry(
           UUID.randomUUID(),
           draft.seriesId,
-          draft.module,
+          draft.course,
           draft.courseType,
           draft.rooms,
           draft.lecturer,
@@ -423,7 +423,7 @@ final class SchedulePlanDraftRepository @Inject() (
       UUID.randomUUID(),
       planDraft,
       d.seriesId,
-      d.module,
+      d.course,
       d.courseType,
       d.rooms,
       d.lecturer,

@@ -763,322 +763,303 @@ FROM
 GROUP BY
   m.id;
 
--- Returns enriched schedule entries for an explicit list of ids.
--- The payload joins rooms, lecturers, module metadata, and teaching units into
--- the JSON shape consumed by the schedule APIs.
--- NOTE: The two overloads below are intentionally duplicated to keep each one a
--- single-pass query. Any change to the SELECT/JOIN/aggregation body must be
--- applied to BOTH functions.
-CREATE OR REPLACE FUNCTION schedule.get_schedule_entries(p_ids uuid[])
-  RETURNS jsonb
+-- Returns name, abbreviation, modules (sorted by title and id), module managers
+-- and teaching units of the given courses for the schedule payloads. Managers
+-- and teaching units are the union over the modules.
+CREATE OR REPLACE FUNCTION schedule.course_refs(p_courses uuid[])
+  RETURNS TABLE (
+    id uuid,
+    name text,
+    abbrev text,
+    modules json,
+    module_management json,
+    teaching_units json)
   LANGUAGE sql
   STABLE
   AS $$
-  WITH entries AS(
+  WITH course_module AS (
     SELECT
-      se.id,
-      se.series_id,
-      se."start",
-      se."end",
-      se.course_type,
-      se.module,
-      se.rooms,
-      se.lecturer,
-      se.po
+      course_module.course,
+      course_module.module
     FROM
-      schedule.schedule_entry se
+      courses.course_module course_module
     WHERE
-      se.id = ANY(p_ids)
+      course_module.course = ANY (p_courses)
 ),
-module_core AS(
+course_modules AS (
   SELECT
-    m.id,
-    m.title,
-    m.abbrev,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-  FROM( SELECT DISTINCT
-      module
-    FROM
-      entries) em
-    JOIN modules.module m ON m.id = em.module
-    LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-      AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON mr.identity = i.id
+    course_module.course,
+    json_agg(json_build_object(
+      'id', module.id,
+      'title', module.title,
+      'abbrev', module.abbrev)
+    ORDER BY module.title, module.id) AS modules
+  FROM
+    course_module
+    JOIN modules.module module ON module.id = course_module.module
   GROUP BY
-    m.id
+    course_module.course
+),
+course_management AS (
+  SELECT
+    course_module.course,
+    json_agg(DISTINCT responsibility.identity) AS module_management
+  FROM
+    course_module
+    JOIN modules.module_responsibility responsibility ON responsibility.module = course_module.module
+  WHERE
+    responsibility.responsibility_type = 'module_management'
+  GROUP BY
+    course_module.course
+),
+course_units AS (
+  SELECT
+    course_module.course,
+    json_agg(DISTINCT unit) AS teaching_units
+  FROM
+    course_module
+    JOIN schedule.module_teaching_unit module_unit ON module_unit.module = course_module.module
+    CROSS JOIN unnest(module_unit.teaching_units) unit
+  GROUP BY
+    course_module.course
 )
 SELECT
-  coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'seriesId', s.series_id, 'start', s."start", 'end', s."end", 'courseType', s.course_type, 'rooms', rooms.room_agg, 'module', mc.id, 'moduleTitle', mc.title, 'moduleAbbrev', mc.abbrev, 'moduleManagement', mc.module_management, 'lecturer', lecturers.lecturer_agg, 'teachingUnits', mtu.teaching_units, 'po', s.po)), '[]'::jsonb)
+  course.id,
+  course.name,
+  course.abbrev,
+  coalesce(course_modules.modules, '[]'),
+  coalesce(course_management.module_management, '[]'),
+  coalesce(course_units.teaching_units, '[]')
 FROM
-  entries s
-  JOIN module_core mc ON mc.id = s.module
-  JOIN schedule.module_teaching_unit mtu ON mtu.module = mc.id
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'abbrev', r.abbrev)) FILTER(WHERE r.id IS NOT NULL), '[]'::jsonb) AS room_agg
-    FROM
-      unnest(s.rooms) AS room_id(id)
-      LEFT JOIN schedule.room r ON r.id = room_id.id) rooms ON TRUE
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-              i.lastname
-            ELSE
-              i.title
-            END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-              i.abbreviation
-            ELSE
-              i.id
-            END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS lecturer_agg
-    FROM
-      unnest(s.lecturer) AS lec_id(id)
-      LEFT JOIN core.identity i ON i.id = lec_id.id) lecturers ON TRUE
+  courses.course course
+  LEFT JOIN course_modules ON course_modules.course = course.id
+  LEFT JOIN course_management ON course_management.course = course.id
+  LEFT JOIN course_units ON course_units.course = course.id
+WHERE
+  course.id = ANY (p_courses)
 $$;
 
--- Returns enriched schedule entry drafts for an explicit list of ids.
--- The payload joins rooms, lecturers, module metadata, and teaching units into
--- the JSON shape consumed by the schedule APIs.
--- NOTE: The two overloads below are intentionally duplicated to keep each one a
--- single-pass query. Any change to the SELECT/JOIN/aggregation body must be
--- applied to BOTH functions.
-CREATE OR REPLACE FUNCTION schedule.get_schedule_entry_drafts(p_ids uuid[])
-  RETURNS jsonb
+-- Returns the schedule entries with their course, rooms and lecturers, which
+-- are resolved once per course and per distinct combination, since series
+-- repeat them. Unknown rooms and lecturers are left out.
+-- NOTE: get_schedule_entry_drafts(uuid[]) is the same for drafts, keep both in
+-- sync.
+DROP FUNCTION IF EXISTS schedule.get_schedule_entries(uuid[]);
+
+CREATE FUNCTION schedule.get_schedule_entries(p_ids uuid[])
+  RETURNS json
   LANGUAGE sql
   STABLE
   AS $$
-  WITH entries AS(
+  WITH entry AS (
     SELECT
-      sed.id,
-      sed.series_id,
-      sed."start",
-      sed."end",
-      sed.course_type,
-      sed.module,
-      sed.rooms,
-      sed.lecturer,
-      sed.po
+      entry.id,
+      entry.series_id,
+      entry."start",
+      entry."end",
+      entry.course_type,
+      entry.course,
+      entry.rooms,
+      entry.lecturer,
+      entry.po
     FROM
-      schedule.schedule_entry_draft sed
+      schedule.schedule_entry entry
     WHERE
-      sed.id = ANY(p_ids)
+      entry.id = ANY (p_ids)
 ),
-module_core AS(
+room_set AS MATERIALIZED (
   SELECT
-    m.id,
-    m.title,
-    m.abbrev,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-  FROM( SELECT DISTINCT
-      module
+    room_set.rooms,
+    (
+      SELECT
+        coalesce(json_agg(json_build_object(
+          'id', room.id,
+          'abbrev', room.abbrev)
+        ORDER BY room_id.position), '[]')
+      FROM
+        unnest(room_set.rooms) WITH ORDINALITY room_id(id, position)
+        JOIN schedule.room room ON room.id = room_id.id) AS json
+  FROM (
+    SELECT DISTINCT
+      entry.rooms
     FROM
-      entries) em
-    JOIN modules.module m ON m.id = em.module
-    LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-      AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON mr.identity = i.id
-  GROUP BY
-    m.id
+      entry) room_set
+),
+lecturer_set AS MATERIALIZED (
+  SELECT
+    lecturer_set.lecturer,
+    (
+      SELECT
+        coalesce(json_agg(json_build_object(
+          'id', identity.id,
+          'label', CASE WHEN identity.kind = 'person' THEN identity.lastname ELSE identity.title END,
+          'abbreviation', CASE WHEN identity.kind = 'person' THEN identity.abbreviation ELSE identity.id END)
+        ORDER BY identity_id.position), '[]')
+      FROM
+        unnest(lecturer_set.lecturer) WITH ORDINALITY identity_id(id, position)
+        JOIN core.identity identity ON identity.id = identity_id.id) AS json
+  FROM (
+    SELECT DISTINCT
+      entry.lecturer
+    FROM
+      entry) lecturer_set
 )
 SELECT
-  coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'seriesId', s.series_id, 'start', s."start", 'end', s."end", 'courseType', s.course_type, 'rooms', rooms.room_agg, 'module', mc.id, 'moduleTitle', mc.title, 'moduleAbbrev', mc.abbrev, 'moduleManagement', mc.module_management, 'lecturer', lecturers.lecturer_agg, 'teachingUnits', coalesce(mtu.teaching_units, ARRAY[]::uuid[]), 'po', s.po)), '[]'::jsonb)
+  coalesce(json_agg(json_build_object(
+    'id', entry.id,
+    'seriesId', entry.series_id,
+    'start', entry."start",
+    'end', entry."end",
+    'courseType', entry.course_type,
+    'rooms', room_set.json,
+    'lecturer', lecturer_set.json,
+    'course', course.id,
+    'courseName', course.name,
+    'courseAbbrev', course.abbrev,
+    'modules', course.modules,
+    'moduleManagement', course.module_management,
+    'teachingUnits', course.teaching_units,
+    'po', entry.po)), '[]')
 FROM
-  entries s
-  JOIN module_core mc ON mc.id = s.module
-  LEFT JOIN schedule.module_teaching_unit mtu ON mtu.module = mc.id
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'abbrev', r.abbrev)) FILTER(WHERE r.id IS NOT NULL), '[]'::jsonb) AS room_agg
-    FROM
-      unnest(s.rooms) AS room_id(id)
-      LEFT JOIN schedule.room r ON r.id = room_id.id) rooms ON TRUE
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-              i.lastname
-            ELSE
-              i.title
-            END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-              i.abbreviation
-            ELSE
-              i.id
-            END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS lecturer_agg
-    FROM
-      unnest(s.lecturer) AS lec_id(id)
-      LEFT JOIN core.identity i ON i.id = lec_id.id) lecturers ON TRUE
+  entry
+  JOIN schedule.course_refs(ARRAY (
+      SELECT DISTINCT
+        entry.course
+      FROM entry)) course ON course.id = entry.course
+  JOIN room_set ON room_set.rooms = entry.rooms
+  JOIN lecturer_set ON lecturer_set.lecturer = entry.lecturer
 $$;
 
--- overload mentioned above
+-- Returns the schedule entries that start in [p_start, p_end) and end until
+-- p_end, see get_schedule_entries(uuid[]).
+DROP FUNCTION IF EXISTS schedule.get_schedule_entries(timestamp, timestamp);
+
+CREATE FUNCTION schedule.get_schedule_entries(p_start timestamp, p_end timestamp)
+  RETURNS json
+  LANGUAGE sql
+  STABLE
+  AS $$
+  SELECT
+    schedule.get_schedule_entries(ARRAY (
+        SELECT
+          entry.id
+        FROM schedule.schedule_entry entry
+        WHERE
+          entry."start" >= p_start
+          AND entry."start" < p_end
+          AND entry."end" <= p_end))
+$$;
+
+-- Returns the schedule entry drafts like get_schedule_entries(uuid[]).
+DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid[]);
+
+CREATE FUNCTION schedule.get_schedule_entry_drafts(p_ids uuid[])
+  RETURNS json
+  LANGUAGE sql
+  STABLE
+  AS $$
+  WITH entry AS (
+    SELECT
+      draft.id,
+      draft.series_id,
+      draft."start",
+      draft."end",
+      draft.course_type,
+      draft.course,
+      draft.rooms,
+      draft.lecturer,
+      draft.po
+    FROM
+      schedule.schedule_entry_draft draft
+    WHERE
+      draft.id = ANY (p_ids)
+),
+room_set AS MATERIALIZED (
+  SELECT
+    room_set.rooms,
+    (
+      SELECT
+        coalesce(json_agg(json_build_object(
+          'id', room.id,
+          'abbrev', room.abbrev)
+        ORDER BY room_id.position), '[]')
+      FROM
+        unnest(room_set.rooms) WITH ORDINALITY room_id(id, position)
+        JOIN schedule.room room ON room.id = room_id.id) AS json
+  FROM (
+    SELECT DISTINCT
+      entry.rooms
+    FROM
+      entry) room_set
+),
+lecturer_set AS MATERIALIZED (
+  SELECT
+    lecturer_set.lecturer,
+    (
+      SELECT
+        coalesce(json_agg(json_build_object(
+          'id', identity.id,
+          'label', CASE WHEN identity.kind = 'person' THEN identity.lastname ELSE identity.title END,
+          'abbreviation', CASE WHEN identity.kind = 'person' THEN identity.abbreviation ELSE identity.id END)
+        ORDER BY identity_id.position), '[]')
+      FROM
+        unnest(lecturer_set.lecturer) WITH ORDINALITY identity_id(id, position)
+        JOIN core.identity identity ON identity.id = identity_id.id) AS json
+  FROM (
+    SELECT DISTINCT
+      entry.lecturer
+    FROM
+      entry) lecturer_set
+)
+SELECT
+  coalesce(json_agg(json_build_object(
+    'id', entry.id,
+    'seriesId', entry.series_id,
+    'start', entry."start",
+    'end', entry."end",
+    'courseType', entry.course_type,
+    'rooms', room_set.json,
+    'lecturer', lecturer_set.json,
+    'course', course.id,
+    'courseName', course.name,
+    'courseAbbrev', course.abbrev,
+    'modules', course.modules,
+    'moduleManagement', course.module_management,
+    'teachingUnits', course.teaching_units,
+    'po', entry.po)), '[]')
+FROM
+  entry
+  JOIN schedule.course_refs(ARRAY (
+      SELECT DISTINCT
+        entry.course
+      FROM entry)) course ON course.id = entry.course
+  JOIN room_set ON room_set.rooms = entry.rooms
+  JOIN lecturer_set ON lecturer_set.lecturer = entry.lecturer
+$$;
+
+-- Returns the drafts of the plan draft like get_schedule_entries(timestamp,
+-- timestamp).
+DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid, timestamp, timestamp);
+
+CREATE FUNCTION schedule.get_schedule_entry_drafts(p_plan_draft uuid, p_start timestamp, p_end timestamp)
+  RETURNS json
+  LANGUAGE sql
+  STABLE
+  AS $$
+  SELECT
+    schedule.get_schedule_entry_drafts(ARRAY (
+        SELECT
+          draft.id
+        FROM schedule.schedule_entry_draft draft
+        WHERE
+          draft.plan_draft = p_plan_draft
+          AND draft."start" >= p_start
+          AND draft."start" < p_end
+          AND draft."end" <= p_end))
+$$;
+
+-- overload of older versions
 DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid);
-
-CREATE OR REPLACE FUNCTION schedule.get_schedule_entry_drafts(p_plan_draft uuid, p_start timestamp, p_end timestamp)
-  RETURNS jsonb
-  LANGUAGE sql
-  STABLE
-  AS $$
-  WITH entries AS(
-    SELECT
-      sed.id,
-      sed.series_id,
-      sed."start",
-      sed."end",
-      sed.course_type,
-      sed.module,
-      sed.rooms,
-      sed.lecturer,
-      sed.po
-    FROM
-      schedule.schedule_entry_draft sed
-    WHERE
-      sed.plan_draft = p_plan_draft
-      AND sed."start" >= p_start
-      AND sed."start" < p_end
-      AND sed."end" <= p_end
-),
-module_core AS(
-  SELECT
-    m.id,
-    m.title,
-    m.abbrev,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-  FROM( SELECT DISTINCT
-      module
-    FROM
-      entries) em
-    JOIN modules.module m ON m.id = em.module
-    LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-      AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON mr.identity = i.id
-  GROUP BY
-    m.id
-)
-SELECT
-  coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'seriesId', s.series_id, 'start', s."start", 'end', s."end", 'courseType', s.course_type, 'rooms', rooms.room_agg, 'module', mc.id, 'moduleTitle', mc.title, 'moduleAbbrev', mc.abbrev, 'moduleManagement', mc.module_management, 'lecturer', lecturers.lecturer_agg, 'teachingUnits', coalesce(mtu.teaching_units, ARRAY[]::uuid[]), 'po', s.po)), '[]'::jsonb)
-FROM
-  entries s
-  JOIN module_core mc ON mc.id = s.module
-  LEFT JOIN schedule.module_teaching_unit mtu ON mtu.module = mc.id
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'abbrev', r.abbrev)) FILTER(WHERE r.id IS NOT NULL), '[]'::jsonb) AS room_agg
-    FROM
-      unnest(s.rooms) AS room_id(id)
-      LEFT JOIN schedule.room r ON r.id = room_id.id) rooms ON TRUE
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-              i.lastname
-            ELSE
-              i.title
-            END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-              i.abbreviation
-            ELSE
-              i.id
-            END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS lecturer_agg
-    FROM
-      unnest(s.lecturer) AS lec_id(id)
-      LEFT JOIN core.identity i ON i.id = lec_id.id) lecturers ON TRUE
-$$;
-
--- overload mentioned above
-CREATE OR REPLACE FUNCTION schedule.get_schedule_entries(p_start timestamp, p_end timestamp)
-  RETURNS jsonb
-  LANGUAGE sql
-  STABLE
-  AS $$
-  WITH entries AS(
-    SELECT
-      se.id,
-      se.series_id,
-      se."start",
-      se."end",
-      se.course_type,
-      se.module,
-      se.rooms,
-      se.lecturer,
-      se.po
-    FROM
-      schedule.schedule_entry se
-    WHERE
-      se."start" >= p_start
-      AND se."start" < p_end
-      AND se."end" <= p_end
-),
-module_core AS(
-  SELECT
-    m.id,
-    m.title,
-    m.abbrev,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-  FROM( SELECT DISTINCT
-      module
-    FROM
-      entries) em
-    JOIN modules.module m ON m.id = em.module
-    LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-      AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON mr.identity = i.id
-  GROUP BY
-    m.id
-)
-SELECT
-  coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'seriesId', s.series_id, 'start', s."start", 'end', s."end", 'courseType', s.course_type, 'rooms', rooms.room_agg, 'module', mc.id, 'moduleTitle', mc.title, 'moduleAbbrev', mc.abbrev, 'moduleManagement', mc.module_management, 'lecturer', lecturers.lecturer_agg, 'teachingUnits', mtu.teaching_units, 'po', s.po)), '[]'::jsonb)
-FROM
-  entries s
-  JOIN module_core mc ON mc.id = s.module
-  JOIN schedule.module_teaching_unit mtu ON mtu.module = mc.id
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'abbrev', r.abbrev)) FILTER(WHERE r.id IS NOT NULL), '[]'::jsonb) AS room_agg
-    FROM
-      unnest(s.rooms) AS room_id(id)
-      LEFT JOIN schedule.room r ON r.id = room_id.id) rooms ON TRUE
-  LEFT JOIN LATERAL(
-    SELECT
-      coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-              i.lastname
-            ELSE
-              i.title
-            END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-              i.abbreviation
-            ELSE
-              i.id
-            END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS lecturer_agg
-    FROM
-      unnest(s.lecturer) AS lec_id(id)
-      LEFT JOIN core.identity i ON i.id = lec_id.id) lecturers ON TRUE
-$$;
 
 -- Produces the compact module catalog payload used by module list endpoints.
 -- When include_drafts is true, created-in-draft previews are merged with live
@@ -1171,210 +1152,96 @@ CREATE OR REPLACE FUNCTION schedule.get_semester_plan(p_start date, p_end date)
     AND sp."start" < p_end) t
 $$;
 
--- Booking enrichment stays in SQL. Keep both overloads in sync.
+-- Returns the bookings with creator, rooms and lecturers, and teaching bookings
+-- with their course like get_schedule_entries(uuid[]). Unknown rooms and
+-- lecturers are left out.
 CREATE OR REPLACE FUNCTION schedule.get_bookings(p_ids uuid[])
   RETURNS jsonb
   LANGUAGE sql
   STABLE
   AS $$
-  WITH entries AS(
+  WITH booking AS (
     SELECT
-      se.id,
-      se.kind,
-      se.title,
-      se.note,
-      se.created_by,
-      se.updated_at,
-      se.series_id,
-      se."start",
-      se."end",
-      se.course_type,
-      se.module,
-      se.rooms,
-      se.lecturer,
-      se.po
+      booking.*
     FROM
-      schedule.booking se
+      schedule.booking booking
     WHERE
-      se.id = ANY(p_ids)
-),
-module_core AS(
-  SELECT
-    m.id,
-    m.title,
-    m.abbrev,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-  FROM( SELECT DISTINCT
-      module
-    FROM
-      entries) em
-    JOIN modules.module m ON m.id = em.module
-    LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-      AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON mr.identity = i.id
-  GROUP BY
-    m.id
-),
-rooms_by_entry AS(
-  SELECT
-    e.id,
-    coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'abbrev', r.abbrev)) FILTER(WHERE r.id IS NOT NULL), '[]'::jsonb) AS room_agg
-  FROM
-    entries e
-    CROSS JOIN LATERAL unnest(e.rooms) AS room_id(id)
-    LEFT JOIN schedule.room r ON r.id = room_id.id
-  GROUP BY
-    e.id
-),
-lecturers_by_entry AS(
-  SELECT
-    e.id,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS lecturer_agg
-  FROM
-    entries e
-    CROSS JOIN LATERAL unnest(e.lecturer) AS lecturer_id(id)
-    LEFT JOIN core.identity i ON i.id = lecturer_id.id
-  GROUP BY
-    e.id
+      booking.id = ANY (p_ids)
 )
 SELECT
-  coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'seriesId', s.series_id, 'start', s."start", 'end', s."end", 'kind', s.kind, 'title', s.title, 'note', s.note, 'createdBy', jsonb_build_object('id', s.created_by, 'label', coalesce(nullif(
-              CASE WHEN creator.kind = 'person' THEN
-                concat_ws(' ', creator.firstname, creator.lastname)
-              ELSE
-                creator.title
-              END, ''), s.created_by)), 'updatedAt', s.updated_at, 'rooms', rooms.room_agg, 'lecturer', lecturers.lecturer_agg) || CASE WHEN s.kind = 'teaching' THEN
-        jsonb_build_object('courseType', s.course_type, 'module', mc.id, 'moduleTitle', mc.title, 'moduleAbbrev', mc.abbrev, 'moduleManagement', mc.module_management, 'teachingUnits', coalesce(to_jsonb(mtu.teaching_units), '[]'::jsonb), 'po', s.po)
-      ELSE
-        '{}'::jsonb
-      END), '[]'::jsonb)
+  coalesce(jsonb_agg(jsonb_build_object(
+    'id', booking.id,
+    'seriesId', booking.series_id,
+    'start', booking."start",
+    'end', booking."end",
+    'kind', booking.kind,
+    'title', booking.title,
+    'note', booking.note,
+    'createdBy', jsonb_build_object(
+      'id', booking.created_by,
+      'label', coalesce(nullif(CASE WHEN creator.kind = 'person' THEN concat_ws(' ', creator.firstname, creator.lastname) ELSE creator.title END, ''), booking.created_by)),
+    'updatedAt', booking.updated_at,
+    'rooms', rooms.json,
+    'lecturer', lecturers.json) || CASE WHEN booking.kind = 'teaching' THEN
+      jsonb_build_object(
+        'courseType', booking.course_type,
+        'course', course.id,
+        'courseName', course.name,
+        'courseAbbrev', course.abbrev,
+        'modules', course.modules,
+        'moduleManagement', course.module_management,
+        'teachingUnits', course.teaching_units,
+        'po', booking.po)
+    ELSE
+      '{}'
+    END), '[]')
 FROM
-  entries s
-  LEFT JOIN core.identity creator ON creator.id = s.created_by
-  LEFT JOIN module_core mc ON mc.id = s.module
-  LEFT JOIN schedule.module_teaching_unit mtu ON mtu.module = mc.id
-  LEFT JOIN rooms_by_entry rooms ON rooms.id = s.id
-  LEFT JOIN lecturers_by_entry lecturers ON lecturers.id = s.id
+  booking
+  LEFT JOIN core.identity creator ON creator.id = booking.created_by
+  LEFT JOIN schedule.course_refs(ARRAY (
+      SELECT DISTINCT
+        booking.course
+      FROM booking
+      WHERE
+        booking.course IS NOT NULL)) course ON course.id = booking.course
+  CROSS JOIN LATERAL (
+    SELECT
+      coalesce(jsonb_agg(jsonb_build_object(
+        'id', room.id,
+        'abbrev', room.abbrev)
+      ORDER BY room_id.position), '[]') AS json
+    FROM
+      unnest(booking.rooms) WITH ORDINALITY room_id(id, position)
+      JOIN schedule.room room ON room.id = room_id.id) rooms
+  CROSS JOIN LATERAL (
+    SELECT
+      coalesce(jsonb_agg(jsonb_build_object(
+        'id', identity.id,
+        'label', CASE WHEN identity.kind = 'person' THEN identity.lastname ELSE identity.title END,
+        'abbreviation', CASE WHEN identity.kind = 'person' THEN identity.abbreviation ELSE identity.id END)
+      ORDER BY identity_id.position), '[]') AS json
+    FROM
+      unnest(booking.lecturer) WITH ORDINALITY identity_id(id, position)
+      JOIN core.identity identity ON identity.id = identity_id.id) lecturers
 $$;
 
+-- Returns the bookings of the kind that start in [p_start, p_end) and end until
+-- p_end, see get_bookings(uuid[]).
 CREATE OR REPLACE FUNCTION schedule.get_bookings(p_kind text, p_start timestamptz, p_end timestamptz)
   RETURNS jsonb
   LANGUAGE sql
   STABLE
   AS $$
-  WITH entries AS(
-    SELECT
-      se.id,
-      se.kind,
-      se.title,
-      se.note,
-      se.created_by,
-      se.updated_at,
-      se.series_id,
-      se."start",
-      se."end",
-      se.course_type,
-      se.module,
-      se.rooms,
-      se.lecturer,
-      se.po
-    FROM
-      schedule.booking se
-    WHERE
-      se.kind = p_kind
-      AND se."start" >= p_start
-      AND se."start" < p_end
-      AND se."end" <= p_end
-),
-module_core AS(
   SELECT
-    m.id,
-    m.title,
-    m.abbrev,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-  FROM( SELECT DISTINCT
-      module
-    FROM
-      entries) em
-    JOIN modules.module m ON m.id = em.module
-    LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-      AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON mr.identity = i.id
-  GROUP BY
-    m.id
-),
-rooms_by_entry AS(
-  SELECT
-    e.id,
-    coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'abbrev', r.abbrev)) FILTER(WHERE r.id IS NOT NULL), '[]'::jsonb) AS room_agg
-  FROM
-    entries e
-    CROSS JOIN LATERAL unnest(e.rooms) AS room_id(id)
-    LEFT JOIN schedule.room r ON r.id = room_id.id
-  GROUP BY
-    e.id
-),
-lecturers_by_entry AS(
-  SELECT
-    e.id,
-    coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-            i.lastname
-          ELSE
-            i.title
-          END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-            i.abbreviation
-          ELSE
-            i.id
-          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb) AS lecturer_agg
-  FROM
-    entries e
-    CROSS JOIN LATERAL unnest(e.lecturer) AS lecturer_id(id)
-    LEFT JOIN core.identity i ON i.id = lecturer_id.id
-  GROUP BY
-    e.id
-)
-SELECT
-  coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'seriesId', s.series_id, 'start', s."start", 'end', s."end", 'kind', s.kind, 'title', s.title, 'note', s.note, 'createdBy', jsonb_build_object('id', s.created_by, 'label', coalesce(nullif(
-              CASE WHEN creator.kind = 'person' THEN
-                concat_ws(' ', creator.firstname, creator.lastname)
-              ELSE
-                creator.title
-              END, ''), s.created_by)), 'updatedAt', s.updated_at, 'rooms', rooms.room_agg, 'lecturer', lecturers.lecturer_agg) || CASE WHEN s.kind = 'teaching' THEN
-        jsonb_build_object('courseType', s.course_type, 'module', mc.id, 'moduleTitle', mc.title, 'moduleAbbrev', mc.abbrev, 'moduleManagement', mc.module_management, 'teachingUnits', coalesce(to_jsonb(mtu.teaching_units), '[]'::jsonb), 'po', s.po)
-      ELSE
-        '{}'::jsonb
-      END), '[]'::jsonb)
-FROM
-  entries s
-  LEFT JOIN core.identity creator ON creator.id = s.created_by
-  LEFT JOIN module_core mc ON mc.id = s.module
-  LEFT JOIN schedule.module_teaching_unit mtu ON mtu.module = mc.id
-  LEFT JOIN rooms_by_entry rooms ON rooms.id = s.id
-  LEFT JOIN lecturers_by_entry lecturers ON lecturers.id = s.id
+    schedule.get_bookings(ARRAY (
+        SELECT
+          booking.id
+        FROM schedule.booking booking
+        WHERE
+          booking.kind = p_kind
+          AND booking."start" >= p_start
+          AND booking."start" < p_end
+          AND booking."end" <= p_end))
 $$;
 
 -- Returns the active exam list candidates of a PO sorted by title and id. Child modules
@@ -2991,8 +2858,163 @@ INSERT INTO courses.course(id, name, abbrev, phase)
     gained;
 $$;
 
+-- Merges the given POs of schedule entries by PO and specialization into one
+-- with the union of recommended semesters, mandatory if any is, sorted by PO
+-- and specialization.
+CREATE OR REPLACE FUNCTION schedule.merged_pos(p_pos jsonb)
+  RETURNS jsonb
+  LANGUAGE sql
+  IMMUTABLE
+  AS $$
+  SELECT
+    coalesce(jsonb_agg(jsonb_build_object(
+      'po', grouped.po,
+      'specialization', grouped.specialization,
+      'recommendedSemester', grouped.semesters,
+      'mandatory', grouped.mandatory)
+    ORDER BY grouped.po, grouped.specialization), '[]')
+  FROM (
+    SELECT
+      element.value ->> 'po' AS po,
+      element.value ->> 'specialization' AS specialization,
+      bool_or((element.value ->> 'mandatory')::boolean) AS mandatory,
+      coalesce(jsonb_agg(DISTINCT semester.value ORDER BY semester.value) FILTER (WHERE semester.value IS NOT NULL), '[]') AS semesters
+    FROM
+      jsonb_array_elements(p_pos) element
+      LEFT JOIN jsonb_array_elements(element.value -> 'recommendedSemester') semester ON TRUE
+    GROUP BY
+      element.value ->> 'po',
+      element.value ->> 'specialization') grouped
+$$;
+
+-- Merges the schedule entries of the course that coincide in type, time and
+-- rooms, and its drafts that do so in the same plan draft, into the first by
+-- series and id, which keeps whole series, with the union of lecturers and
+-- POs. Merged courses repeat such entries of modules taught together.
+CREATE OR REPLACE FUNCTION schedule.merge_coinciding_entries(p_course uuid)
+  RETURNS void
+  LANGUAGE sql
+  AS $$
+  WITH member AS (
+    SELECT
+      entry.id,
+      entry."start",
+      entry.lecturer,
+      entry.po,
+      first_value(entry.id) OVER ordered AS keeper,
+      count(*) OVER coinciding AS size
+    FROM
+      schedule.schedule_entry entry
+    WHERE
+      entry.course = p_course
+    WINDOW
+      coinciding AS (PARTITION BY entry.course_type, entry."start", entry."end", ARRAY (SELECT room FROM unnest(entry.rooms) room ORDER BY room)),
+      ordered AS (coinciding ORDER BY entry.series_id, entry.id)
+),
+lecturers AS (
+  SELECT
+    member.keeper,
+    member."start",
+    array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) AS lecturer
+  FROM
+    member
+    CROSS JOIN unnest(member.lecturer) lecturer(id)
+  WHERE
+    member.size > 1
+  GROUP BY
+    member.keeper,
+    member."start"
+),
+pos AS (
+  SELECT
+    member.keeper,
+    schedule.merged_pos(jsonb_agg(element.value)) AS po
+  FROM
+    member
+    CROSS JOIN jsonb_array_elements(member.po) element
+  WHERE
+    member.size > 1
+  GROUP BY
+    member.keeper
+),
+kept AS (
+  UPDATE
+    schedule.schedule_entry entry
+  SET
+    lecturer = lecturers.lecturer,
+    po = pos.po
+  FROM
+    lecturers
+    JOIN pos USING (keeper)
+  WHERE
+    entry.id = lecturers.keeper
+    AND entry."start" = lecturers."start"
+    AND (entry.lecturer, entry.po) IS DISTINCT FROM (lecturers.lecturer, pos.po))
+DELETE FROM schedule.schedule_entry entry USING member
+WHERE entry.id = member.id
+  AND entry."start" = member."start"
+  AND member.size > 1
+  AND member.id <> member.keeper;
+  WITH member AS (
+    SELECT
+      draft.id,
+      draft.lecturer,
+      draft.po,
+      first_value(draft.id) OVER ordered AS keeper,
+      count(*) OVER coinciding AS size
+    FROM
+      schedule.schedule_entry_draft draft
+    WHERE
+      draft.course = p_course
+    WINDOW
+      coinciding AS (PARTITION BY draft.plan_draft, draft.course_type, draft."start", draft."end", ARRAY (SELECT room FROM unnest(draft.rooms) room ORDER BY room)),
+      ordered AS (coinciding ORDER BY draft.series_id, draft.id)
+),
+lecturers AS (
+  SELECT
+    member.keeper,
+    array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) AS lecturer
+  FROM
+    member
+    CROSS JOIN unnest(member.lecturer) lecturer(id)
+  WHERE
+    member.size > 1
+  GROUP BY
+    member.keeper
+),
+pos AS (
+  SELECT
+    member.keeper,
+    schedule.merged_pos(jsonb_agg(element.value)) AS po
+  FROM
+    member
+    CROSS JOIN jsonb_array_elements(member.po) element
+  WHERE
+    member.size > 1
+  GROUP BY
+    member.keeper
+),
+kept AS (
+  UPDATE
+    schedule.schedule_entry_draft draft
+  SET
+    lecturer = lecturers.lecturer,
+    po = pos.po
+  FROM
+    lecturers
+    JOIN pos USING (keeper)
+  WHERE
+    draft.id = lecturers.keeper
+    AND (draft.lecturer, draft.po) IS DISTINCT FROM (lecturers.lecturer, pos.po))
+DELETE FROM schedule.schedule_entry_draft draft USING member
+WHERE draft.id = member.id
+  AND member.size > 1
+  AND member.id <> member.keeper;
+$$;
+
 -- Merges the source courses into the target course, which gets name, abbrev
--- and phase and the modules of all of them. Only rows that change are
+-- and phase, the modules of all of them and their schedule entries, drafts and
+-- bookings, see schedule.merge_coinciding_entries. Only rows that change are
 -- written. The sources are deleted. The caller locks the courses and
 -- validates the ids.
 CREATE OR REPLACE FUNCTION courses.merge_courses(p_target uuid, p_sources uuid[], p_name text, p_abbrev text, p_phase text)
@@ -3018,6 +3040,112 @@ CREATE OR REPLACE FUNCTION courses.merge_courses(p_target uuid, p_sources uuid[]
     source_assignment.course = ANY (p_sources)
   ON CONFLICT
     DO NOTHING;
+  UPDATE
+    schedule.schedule_entry
+  SET
+    course = p_target
+  WHERE
+    course = ANY (p_sources);
+  UPDATE
+    schedule.schedule_entry_draft
+  SET
+    course = p_target
+  WHERE
+    course = ANY (p_sources);
+  UPDATE
+    schedule.booking
+  SET
+    course = p_target
+  WHERE
+    course = ANY (p_sources);
+  SELECT
+    schedule.merge_coinciding_entries(p_target);
   DELETE FROM courses.course
   WHERE id = ANY (p_sources);
+$$;
+
+-- Returns all courses with the ids of their modules sorted by name and id, the
+-- options of schedule filters and editors.
+CREATE OR REPLACE FUNCTION courses.course_options()
+  RETURNS json
+  LANGUAGE sql
+  STABLE
+  AS $$
+  SELECT
+    coalesce(json_agg(json_build_object(
+      'id', course.id,
+      'name', course.name,
+      'abbrev', course.abbrev,
+      'modules', coalesce(course_modules.modules, '[]'))
+    ORDER BY course.name, course.id), '[]')
+  FROM
+    courses.course course
+    LEFT JOIN (
+      SELECT
+        course_module.course,
+        json_agg(course_module.module ORDER BY course_module.module) AS modules
+      FROM
+        courses.course_module course_module
+      GROUP BY
+        course_module.course) course_modules ON course_modules.course = course.id
+$$;
+
+-- Returns the lecturers and POs of the course's modules, the latter merged by
+-- schedule.merged_pos, as defaults of its schedule entries, or NULL if the
+-- course does not exist.
+CREATE OR REPLACE FUNCTION courses.course_defaults(p_course uuid)
+  RETURNS jsonb
+  LANGUAGE sql
+  STABLE
+  AS $$
+  WITH course_module AS (
+    SELECT
+      course_module.module
+    FROM
+      courses.course_module course_module
+    WHERE
+      course_module.course = p_course
+),
+po AS (
+  SELECT
+    mandatory.po,
+    mandatory.specialization,
+    mandatory.recommended_semester,
+    TRUE AS mandatory
+  FROM
+    modules.module_po_mandatory mandatory
+    JOIN course_module ON course_module.module = mandatory.module
+  UNION ALL
+  SELECT
+    optional.po,
+    optional.specialization,
+    optional.recommended_semester,
+    FALSE
+  FROM
+    modules.module_po_optional optional
+    JOIN course_module ON course_module.module = optional.module
+)
+SELECT
+  jsonb_build_object(
+    'lecturers', coalesce((
+      SELECT
+        jsonb_agg(DISTINCT responsibility.identity)
+      FROM
+        modules.module_responsibility responsibility
+        JOIN course_module ON course_module.module = responsibility.module
+      WHERE
+        responsibility.responsibility_type = 'lecturer'), '[]'),
+    'pos', schedule.merged_pos((
+      SELECT
+        jsonb_agg(jsonb_build_object(
+          'po', po.po,
+          'specialization', po.specialization,
+          'recommendedSemester', po.recommended_semester,
+          'mandatory', po.mandatory))
+      FROM
+        po)))
+FROM
+  courses.course course
+WHERE
+  course.id = p_course
 $$;

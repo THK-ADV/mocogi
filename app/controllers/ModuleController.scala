@@ -114,8 +114,6 @@ final class ModuleController @Inject() (
         moduleDetailsService
           .published(id)
           .map(_.fold(NotFound)(_.fold(err.internalServerError(r, _), details => Ok(Json.toJson(details)))))
-      else if (r.getQueryString("select").contains("lecturers")) service.getLecturers(id).map(x => Ok(Json.toJson(x)))
-      else if (r.getQueryString("select").contains("pos")) service.getPOs(id).map(Ok(_))
       else service.get(id).map(x => Ok(Json.toJson(x)))
     }
 

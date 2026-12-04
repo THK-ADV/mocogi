@@ -21,6 +21,7 @@ final class CourseRepository @Inject() (
     implicit val ctx: ExecutionContext
 ) extends HasDatabaseConfigProvider[JdbcProfile] {
   import database.MyPostgresProfile.MyAPI.getJson
+  import database.MyPostgresProfile.MyAPI.getJsonOption
   import database.MyPostgresProfile.MyAPI.setUUIDArray
   import profile.api.*
 
@@ -73,12 +74,39 @@ final class CourseRepository @Inject() (
       }.transactionally
     )
 
-  /** Deletes the course and returns whether it existed. */
-  def delete(id: UUID): Future[Boolean] =
-    db.run(courses.filter(_.id === id).delete.map(_ > 0))
+  /** All courses with the ids of their modules, see `courses.course_options`. */
+  def options(): Future[String] =
+    db.run(sql"SELECT courses.course_options()".as[String].head)
+
+  /** Lecturers and POs of the course's modules, see `courses.course_defaults`, or `None` if it does not exist. */
+  def defaults(id: UUID): Future[Option[JsValue]] =
+    db.run(sql"SELECT courses.course_defaults(${id.toString}::uuid)".as[Option[JsValue]].head)
 
   /**
-   * Merges the sources into the target, see `courses.merge_courses`, and returns whether all courses exist. The
+   * Deletes the course unless a schedule entry, draft or booking references it.
+   *
+   * @return `None` if the course does not exist, `Some(false)` if it is referenced
+   */
+  def delete(id: UUID): Future[Option[Boolean]] =
+    db.run(
+      lock(Set(id)).flatMap { found =>
+        if !found then DBIO.successful(None)
+        else
+          sql"""SELECT EXISTS (SELECT FROM schedule.schedule_entry WHERE course = ${id.toString}::uuid)
+                    OR EXISTS (SELECT FROM schedule.schedule_entry_draft WHERE course = ${id.toString}::uuid)
+                    OR EXISTS (SELECT FROM schedule.booking WHERE course = ${id.toString}::uuid)"""
+            .as[Boolean]
+            .head
+            .flatMap(referenced =>
+              if referenced then DBIO.successful(Some(false))
+              else courses.filter(_.id === id).delete.map(_ => Some(true))
+            )
+      }.transactionally
+    )
+
+  /**
+   * Merges the sources into the target with their schedule entries, drafts and bookings, see `courses.merge_courses`,
+   * and returns whether all courses exist. The
    * modules of the sources are locked after the courses, so that a module sync cannot take their own courses while
    * their assignments are copied to the target.
    */
