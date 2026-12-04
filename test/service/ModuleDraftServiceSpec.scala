@@ -75,7 +75,6 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
       NonEmptyList.one("none"),
       ModulePrerequisitesProtocol(None, None),
       ModulePOProtocol(Nil, Nil),
-      Nil,
       None,
       None
     ),

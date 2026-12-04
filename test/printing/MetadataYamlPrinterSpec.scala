@@ -183,15 +183,6 @@ final class MetadataYamlPrinterSpec extends AnyWordSpec with PrinterSpec {
       assert(run(printer.participants(participants)) == res)
     }
 
-    "print taught with" in {
-      val taughtWith = NonEmptyList.of(m1, m2)
-      val res        =
-        s"""taught_with:
-           |  - module.$m1
-           |  - module.$m2\n""".stripMargin
-      assert(run(printer.taughtWith(taughtWith)) == res)
-    }
-
     "print po mandatory" in {
       val po1 = NonEmptyList.of(
         ModulePOMandatoryProtocol("abc", None, List(1), None),
@@ -355,7 +346,6 @@ final class MetadataYamlPrinterSpec extends AnyWordSpec with PrinterSpec {
             )
           )
         ),
-        List(m1),
         None,
         Some(AssessmentPrerequisite("modules", "reason"))
       )
@@ -428,7 +418,6 @@ final class MetadataYamlPrinterSpec extends AnyWordSpec with PrinterSpec {
            |participants:
            |  min: 0
            |  max: 10
-           |taught_with: module.$m1
            |assessment_prerequisite:
            |  modules: modules
            |  reason: reason

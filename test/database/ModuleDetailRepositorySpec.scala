@@ -65,7 +65,7 @@ final class ModuleDetailRepositorySpec extends AnyFunSuite with Matchers with Gu
   private def normalize(details: ModuleDetails): JsObject = {
     val json            = Json.toJson(details).as[JsObject]
     val unorderedFields =
-      Set("examPhases", "moduleManagement", "lecturer", "assessments", "poMandatory", "poOptional", "taughtWith")
+      Set("examPhases", "moduleManagement", "lecturer", "assessments", "poMandatory", "poOptional")
     val prerequisites = Set("recommendedPrerequisites", "requiredPrerequisites")
 
     json ++ JsObject(unorderedFields.toSeq.map(field => field -> sorted(json(field)))) ++ JsObject(

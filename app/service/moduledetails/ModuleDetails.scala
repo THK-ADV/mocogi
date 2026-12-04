@@ -38,7 +38,6 @@ final case class ModuleDetails(
     assessments: List[JsObject],
     poMandatory: List[JsObject],
     poOptional: List[JsObject],
-    taughtWith: List[JsObject],
     moduleRelation: Option[JsObject],
     attendanceRequirement: Option[AttendanceRequirement],
     assessmentPrerequisite: Option[AssessmentPrerequisite]

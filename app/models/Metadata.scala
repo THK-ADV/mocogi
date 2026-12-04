@@ -29,7 +29,6 @@ case class Metadata(
     location: ModuleLocation,
     pos: ModulePOs,
     participants: Option[ModuleParticipants],
-    taughtWith: List[ModuleCore],
     attendanceRequirement: Option[AttendanceRequirement],
     assessmentPrerequisite: Option[AssessmentPrerequisite]
 )

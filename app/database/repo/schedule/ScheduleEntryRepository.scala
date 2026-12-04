@@ -74,8 +74,8 @@ final class ScheduleEntryRepository @Inject() (
     val query = for {
       count <- tableQuery
         .filter(_.id === id)
-        .map(e => (e.module, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
-        .update((s.module, s.courseType, s.rooms, s.lecturer, s.start, s.end, s.po))
+        .map(e => (e.course, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
+        .update((s.course, s.courseType, s.rooms, s.lecturer, s.start, s.end, s.po))
       xs <-
         if count == 1 then sql"select schedule.get_schedule_entries(${List(id)})".as[String].head
         else DBIO.failed(new NoSuchElementException("no schedule entry found"))
@@ -108,7 +108,7 @@ final class ScheduleEntryRepository @Inject() (
       updated        = entries.map { entry =>
         val (nextStart, nextEnd) = setSeriesTimes(entry.start, entry.end)
         entry.copy(
-          module = s.module,
+          course = s.course,
           courseType = s.courseType,
           rooms = s.rooms,
           lecturer = s.lecturer,
@@ -121,10 +121,10 @@ final class ScheduleEntryRepository @Inject() (
         case (oldEntry, newEntry) =>
           tableQuery
             .filter(_.id === oldEntry.id)
-            .map(e => (e.module, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
+            .map(e => (e.course, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
             .update(
               (
-                newEntry.module,
+                newEntry.course,
                 newEntry.courseType,
                 newEntry.rooms,
                 newEntry.lecturer,
@@ -168,7 +168,7 @@ final class ScheduleEntryRepository @Inject() (
     ScheduleEntryDbEntry(
       UUID.randomUUID(),
       p.seriesId,
-      p.module,
+      p.course,
       p.courseType,
       p.rooms,
       p.lecturer,

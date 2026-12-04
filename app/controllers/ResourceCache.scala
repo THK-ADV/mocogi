@@ -32,6 +32,7 @@ final class ResourceCache @Inject() (cached: Cached)(implicit ctx: ExecutionCont
         case "identities"                                            => Set("modules", "scheduleentries", "bookings")
         case "rooms"                                                 => Set("scheduleentries", "bookings")
         case "teachingunits"                                         => Set("semesterplan")
+        case "courses"                                               => Set("scheduleentries", "bookings")
         case _                                                       => Set.empty[String]
       }
       (dependentResources + resource).foreach { name =>

@@ -48,9 +48,6 @@ final class ModuleRepository @Inject() (
   private val modulePOOptionalTable =
     TableQuery[ModulePOOptionalTable]
 
-  private val moduleTaughtWithTable =
-    TableQuery[ModuleTaughtWithTable]
-
   protected val makeFilter: PartialFunction[(String, String), ModuleTable => Rep[
     Boolean
   ]] = {
@@ -93,7 +90,7 @@ final class ModuleRepository @Inject() (
     // another parent of the same batch without violating the unique constraint on module_relation
     val actions = for {
       oldChildren <- moduleRelationTable.filter(_.parent.inSet(ids)).map(_.child).result
-      _           <- reconcilingExams(ids ++ oldChildren ++ newChildren)(
+      _           <- reconcilingExamsAndCourses(ids ++ oldChildren ++ newChildren)(
         DBIO.sequence(upsertActions) >> DBIO.sequence(deleteDependencyActions) >> DBIO.sequence(createDependencyActions)
       )
     } yield ()
@@ -101,51 +98,26 @@ final class ModuleRepository @Inject() (
   }
 
   /**
-   * Runs the module sync or deletion `sync` and then reconciles the exam assignments of the given modules, see
-   * `exams.reconcile_module_exams`. Whether a module has own exams depends on its type and relations, which only syncs
-   * and deletions change. The module rows are locked first, which serializes with exam writes, before the modules with
-   * own exams are read.
+   * Runs the module sync or deletion `sync` and then reconciles the exam and course assignments of the given modules,
+   * see `exams.reconcile_module_exams` and `courses.reconcile_module_courses`. Whether a module has own exams or
+   * courses depends on its type and relations, which only syncs and deletions change. The module rows are locked first,
+   * which serializes with exam and course writes, before the modules with own exams and courses are read.
    */
-  def reconcilingExams[A](modules: Seq[UUID])(sync: DBIO[A]): DBIO[A] = {
+  def reconcilingExamsAndCourses[A](modules: Seq[UUID])(sync: DBIO[A]): DBIO[A] = {
     import database.MyPostgresProfile.MyAPI.setUUIDArray
     val affected = tableQuery.filter(_.id.inSet(modules))
     for {
-      _      <- affected.sortBy(_.id).map(_.id).forUpdate.result
-      owning <- affected.filter(_.hasOwnExams).map(_.id).result
-      result <- sync
-      _      <- sql"SELECT exams.reconcile_module_exams(${modules.toList}::uuid[], ${owning.toList}::uuid[])"
-        .as[Option[String]]
+      _             <- affected.sortBy(_.id).map(_.id).forUpdate.result
+      owningExams   <- affected.filter(_.hasOwnExams).map(_.id).result
+      owningCourses <- affected.filter(_.hasOwnCourses).map(_.id).result
+      result        <- sync
+      _             <- sql"""SELECT exams.reconcile_module_exams(${modules.toList}::uuid[], ${owningExams.toList}::uuid[]),
+                                 courses.reconcile_module_courses(${modules.toList}::uuid[], ${owningCourses.toList}::uuid[])"""
+        .as[(Option[String], Option[String])]
     } yield result
   }
 
   def all(filter: Map[String, Seq[String]]) = retrieve(allWithFilter(filter))
-
-  def getLecturers(id: UUID) =
-    db.run(moduleResponsibilityTable.filter(a => a.module === id && a.isLecturer).map(_.identity).result)
-
-  /**
-   * Returns all POs associated with the given module.
-   *
-   * @param id the module identifier
-   * @return a tuple whose first element holds the mandatory POs and whose second element holds the elective POs
-   */
-  def getPOs(id: UUID): Future[(Seq[ModulePOMandatoryProtocol], Seq[ModulePOMandatoryProtocol])] =
-    db.run(
-      modulePOMandatoryTable
-        .filter(_.module === id)
-        .result
-        .map(
-          _.map(m =>
-            ModulePOMandatoryProtocol(m.po, m.specialization, m.recommendedSemester, m.recommendedSemesterPartTime)
-          )
-        )
-        .zip(
-          modulePOOptionalTable
-            .filter(_.module === id)
-            .result
-            .map(_.map(o => ModulePOMandatoryProtocol(o.po, o.specialization, o.recommendedSemester, None)))
-        )
-    )
 
   def allModuleCore() =
     db.run(
@@ -233,7 +205,6 @@ final class ModuleRepository @Inject() (
 
   def deleteDependencies(moduleId: UUID) =
     for {
-      _ <- moduleTaughtWithTable.filter(_.module === moduleId).delete
       _ <- modulePOOptionalTable.filter(_.module === moduleId).delete
       _ <- modulePOMandatoryTable.filter(_.module === moduleId).delete
       _ <- moduleAssessmentMethodTable.filter(_.module === moduleId).delete
@@ -256,7 +227,6 @@ final class ModuleRepository @Inject() (
       _ <- moduleAssessmentMethodTable ++= methods
       _ <- modulePOMandatoryTable ++= poMandatory
       _ <- modulePOOptionalTable ++= poOptional
-      _ <- moduleTaughtWithTable ++= metadataTaughtWith(metadata)
     } yield ()
   }
 
@@ -289,9 +259,6 @@ final class ModuleRepository @Inject() (
       module.deContent,
       module.enContent
     )
-
-  private def metadataTaughtWith(metadata: Metadata): List[ModuleTaughtWithDbEntry] =
-    metadata.taughtWith.map(m => ModuleTaughtWithDbEntry(metadata.id, m.id))
 
   private def pos(metadata: Metadata): (List[ModulePOMandatoryDbEntry], List[ModulePOOptionalDbEntry]) = (
     metadata.pos.mandatory.map(po =>
@@ -378,14 +345,12 @@ final class ModuleRepository @Inject() (
           assessmentMethods <- moduleAssessmentMethodTable.filter(_.module.inSetBind(moduleIds)).result
           mandatoryPOs      <- modulePOMandatoryTable.filter(_.module.inSetBind(moduleIds)).result
           optionalPOs       <- modulePOOptionalTable.filter(_.module.inSetBind(moduleIds)).result
-          taughtWith        <- moduleTaughtWithTable.filter(_.module.inSetBind(moduleIds)).result
         } yield {
           val relationsByParent         = relations.groupMap(_.parent)(_.child)
           val responsibilitiesByModule  = responsibilities.groupBy(_.module)
           val assessmentMethodsByModule = assessmentMethods.groupBy(_.module)
           val mandatoryPOsByModule      = mandatoryPOs.groupBy(_.module)
           val optionalPOsByModule       = optionalPOs.groupBy(_.module)
-          val taughtWithByModule        = taughtWith.groupBy(_.module)
 
           // a module without any responsibility is incomplete and cannot be assembled
           val incomplete = modules.filterNot(module => responsibilitiesByModule.contains(module.id))
@@ -445,10 +410,6 @@ final class ModuleRepository @Inject() (
                     .toList
                 )
                 .map(ModuleRelationProtocol.apply)
-              val taughtWithModules = taughtWithByModule
-                .getOrElse(module.id, Seq.empty)
-                .map(_.moduleTaught)
-                .toSet
 
               (
                 ModuleProtocol(
@@ -473,7 +434,6 @@ final class ModuleRepository @Inject() (
                     module.examPhases,
                     ModulePrerequisitesProtocol(module.recommendedPrerequisites, module.requiredPrerequisites),
                     ModulePOProtocol(poMandatory.toList, poOptional.toList),
-                    taughtWithModules.toList,
                     module.attendanceRequirement,
                     module.assessmentPrerequisite
                   ),

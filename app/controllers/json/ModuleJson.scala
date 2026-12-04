@@ -49,7 +49,6 @@ case class ModuleJson(
           .getOrElse(NonEmptyList.one(ExamPhase.none.id)),
         this.metadata.prerequisites,
         this.metadata.po,
-        this.metadata.taughtWith,
         this.metadata.attendanceRequirement,
         this.metadata.assessmentPrerequisite
       ),
@@ -78,7 +77,6 @@ case class MetadataJson(
     examPhases: Option[List[String]],
     prerequisites: ModulePrerequisitesProtocol,
     po: ModulePOProtocol,
-    taughtWith: List[UUID],
     attendanceRequirement: Option[AttendanceRequirement],
     assessmentPrerequisite: Option[AssessmentPrerequisite]
 )

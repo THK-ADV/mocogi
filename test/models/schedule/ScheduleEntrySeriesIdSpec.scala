@@ -30,7 +30,7 @@ final class ScheduleEntrySeriesIdSpec extends AnyWordSpec {
       val payload  = Json.obj(
         "id"         -> "f9b65d04-2b18-4728-b0f6-45ec48218262",
         "seriesId"   -> seriesId.toString,
-        "module"     -> "4bb3ef97-af80-42b5-a795-3cb1429d2c4e",
+        "course"     -> "4bb3ef97-af80-42b5-a795-3cb1429d2c4e",
         "courseType" -> "lecture",
         "rooms"      -> Json.arr("87bfcc4f-62bb-459f-a0d9-f5c2ba67f03c"),
         "lecturer"   -> Json.arr("ado"),

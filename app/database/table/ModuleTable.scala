@@ -114,6 +114,9 @@ private[database] final class ModuleTable(tag: Tag)
   /** Whether the module defines its own exams, i.e. it is neither generic nor a child module. */
   def hasOwnExams: Rep[Boolean] = !isGeneric && !TableQuery[ModuleRelationTable].filter(_.child === id).exists
 
+  /** Whether the module holds its own courses, i.e. it is neither generic nor a child module. */
+  def hasOwnCourses: Rep[Boolean] = !isGeneric && !TableQuery[ModuleRelationTable].filter(_.child === id).exists
+
   override def * =
     (
       id,

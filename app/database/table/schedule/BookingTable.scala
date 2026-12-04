@@ -21,7 +21,7 @@ private[database] case class BookingDbEntry(
     lecturer: List[String],
     start: Instant,
     end: Instant,
-    module: Option[UUID],
+    course: Option[UUID],
     courseType: Option[CourseType],
     po: Option[JsValue],
     createdBy: String,
@@ -45,13 +45,13 @@ private[database] final class BookingTable(tag: Tag)
   def lecturer   = column[List[String]]("lecturer")
   def start      = column[Instant]("start")
   def end        = column[Instant]("end")
-  def module     = column[Option[UUID]]("module")
+  def course     = column[Option[UUID]]("course")
   def courseType = column[Option[CourseType]]("course_type")
   def po         = column[Option[JsValue]]("po")
   def createdBy  = column[String]("created_by")
   def updatedAt  = column[Instant]("updated_at")
 
   override def * =
-    (id, kind, seriesId, title, note, rooms, lecturer, start, end, module, courseType, po, createdBy, updatedAt) <>
+    (id, kind, seriesId, title, note, rooms, lecturer, start, end, course, courseType, po, createdBy, updatedAt) <>
       (BookingDbEntry.apply.tupled, BookingDbEntry.unapply)
 }

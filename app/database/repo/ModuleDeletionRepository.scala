@@ -38,7 +38,7 @@ final class ModuleDeletionRepository @Inject() (
   def delete(module: UUID): Future[Unit] = {
     val moduleDraftQuery = TableQuery[ModuleDraftTable].filter(_.module === module)
     val action           = TableQuery[ModuleRelationTable].filter(_.parent === module).map(_.child).result.flatMap { children =>
-      moduleRepository.reconcilingExams(children)(
+      moduleRepository.reconcilingExamsAndCourses(children)(
         DBIO.seq(
           moduleRepository.deleteRelations(module),
           moduleRepository.deleteDependencies(module),

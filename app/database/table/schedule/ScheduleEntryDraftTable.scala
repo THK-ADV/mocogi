@@ -15,7 +15,7 @@ private[database] case class ScheduleEntryDraftDbEntry(
     id: UUID,
     planDraft: UUID,
     seriesId: ScheduleEntrySeriesId,
-    module: UUID,
+    course: UUID,
     courseType: CourseType,
     rooms: List[UUID],
     lecturer: List[String],
@@ -37,7 +37,7 @@ private[database] final class ScheduleEntryDraftTable(tag: Tag)
 
   def seriesId = column[ScheduleEntrySeriesId]("series_id")
 
-  def module = column[UUID]("module")
+  def course = column[UUID]("course")
 
   def courseType = column[CourseType]("course_type")
 
@@ -56,7 +56,7 @@ private[database] final class ScheduleEntryDraftTable(tag: Tag)
       id,
       planDraft,
       seriesId,
-      module,
+      course,
       courseType,
       rooms,
       lecturer,

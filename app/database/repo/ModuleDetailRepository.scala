@@ -170,7 +170,6 @@ final class ModuleDetailRepository @Inject() (
         metadata.pos.optional.map(po =>
           poJson(po.po, po.specialization, po.recommendedSemester) + ("instanceOf" -> moduleJson(po.instanceOf))
         ),
-        metadata.taughtWith.map(moduleJson),
         metadata.relation.map {
           case ModuleRelation(children) =>
             Json.obj(

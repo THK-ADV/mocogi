@@ -16,7 +16,7 @@ import play.api.libs.json.Reads
  */
 case class ScheduleEntryProtocol(
     seriesId: ScheduleEntrySeriesId,
-    module: UUID,
+    course: UUID,
     courseType: CourseType,
     rooms: List[UUID],
     lecturer: List[String],

@@ -51,7 +51,6 @@ case class ModuleProtocol(
             .map(e => e.copy(recommendedSemester = e.recommendedSemester.sorted))
             .sortBy(e => (e.po, e.specialization, e.instanceOf))
         ),
-        taughtWith = m.taughtWith.sorted,
         attendanceRequirement =
           m.attendanceRequirement.map(a => AttendanceRequirement(a.min.trim, a.reason.trim, a.absence.trim)),
         assessmentPrerequisite =
