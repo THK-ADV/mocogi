@@ -63,6 +63,15 @@ final class CourseController @Inject() (
         )
     }
 
+  def addModule(id: UUID, module: UUID) =
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
+      repo
+        .addModule(id, module)
+        .andThen(invalidate)
+        .map(if _ then NoContent else notFound(id))
+        .recover { case e: IllegalArgumentException => badRequest(e.getMessage) }
+    }
+
   def delete(id: UUID) =
     auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
       repo.delete(id).andThen(invalidate).map {

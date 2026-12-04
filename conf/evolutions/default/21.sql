@@ -18,7 +18,7 @@ CREATE TABLE courses.course_module(
 
 -- bootstrapping: one course per group of modules with own courses that are
 -- taught together, transitively, named after the module first by title and id
-WITH RECURSIVE owner AS (
+WITH RECURSIVE OWNER AS (
   SELECT
     module.id,
     module.title,
@@ -47,12 +47,14 @@ taught_together AS (
   FROM
     modules.module_taught_with taught_with
 ),
-reachable (module, member) AS (
+reachable(
+  module, member
+) AS (
   SELECT
     id,
     id
   FROM
-    owner
+    OWNER
   UNION
   SELECT
     reachable.module,
@@ -60,7 +62,7 @@ reachable (module, member) AS (
   FROM
     reachable
     JOIN taught_together ON taught_together.source = reachable.member
-    JOIN owner ON owner.id = taught_together.target
+    JOIN OWNER ON owner.id = taught_together.target
 ),
 grouped AS (
   SELECT DISTINCT ON (reachable.module)
@@ -68,7 +70,7 @@ grouped AS (
     member.id AS representative
   FROM
     reachable
-    JOIN owner member ON member.id = reachable.member
+    JOIN OWNER member ON member.id = reachable.member
   ORDER BY
     reachable.module,
     member.title,
@@ -81,7 +83,7 @@ named AS (
     owner.title,
     owner.abbrev
   FROM
-    owner
+    OWNER
   WHERE
     EXISTS (
       SELECT
@@ -123,44 +125,111 @@ WHERE
 -- module or, for a child module, of its parent. The evolution runs in one
 -- transaction, so entries of a module without course, e.g. a generic one,
 -- abort it at SET NOT NULL
-ALTER TABLE schedule.schedule_entry ADD COLUMN course uuid REFERENCES courses.course(id);
+ALTER TABLE schedule.schedule_entry
+  ADD COLUMN course uuid REFERENCES courses.course(id);
 
-ALTER TABLE schedule.schedule_entry_draft ADD COLUMN course uuid REFERENCES courses.course(id);
+ALTER TABLE schedule.schedule_entry_draft
+  ADD COLUMN course uuid REFERENCES courses.course(id);
 
-ALTER TABLE schedule.booking ADD COLUMN course uuid REFERENCES courses.course(id);
+ALTER TABLE schedule.booking
+  ADD COLUMN course uuid REFERENCES courses.course(id);
 
-UPDATE schedule.schedule_entry entry
-SET course = course_module.course
-FROM courses.course_module course_module
-WHERE course_module.module = coalesce((SELECT relation.parent FROM modules.module_relation relation WHERE relation.child = entry.module), entry.module);
+UPDATE
+  schedule.schedule_entry entry
+SET
+  course = course_module.course
+FROM
+  courses.course_module course_module
+WHERE
+  course_module.module = coalesce((
+    SELECT
+      relation.parent
+    FROM modules.module_relation relation
+    WHERE
+      relation.child = entry.module), entry.module);
 
-UPDATE schedule.schedule_entry_draft draft
-SET course = course_module.course
-FROM courses.course_module course_module
-WHERE course_module.module = coalesce((SELECT relation.parent FROM modules.module_relation relation WHERE relation.child = draft.module), draft.module);
+UPDATE
+  schedule.schedule_entry_draft draft
+SET
+  course = course_module.course
+FROM
+  courses.course_module course_module
+WHERE
+  course_module.module = coalesce((
+    SELECT
+      relation.parent
+    FROM modules.module_relation relation
+    WHERE
+      relation.child = draft.module), draft.module);
 
-UPDATE schedule.booking booking
-SET course = course_module.course
-FROM courses.course_module course_module
-WHERE course_module.module = coalesce((SELECT relation.parent FROM modules.module_relation relation WHERE relation.child = booking.module), booking.module);
+UPDATE
+  schedule.booking booking
+SET
+  course = course_module.course
+FROM
+  courses.course_module course_module
+WHERE
+  course_module.module = coalesce((
+    SELECT
+      relation.parent
+    FROM modules.module_relation relation
+    WHERE
+      relation.child = booking.module), booking.module);
 
 -- entries of modules taught together coincide now. Keeps the first entry of
 -- each group of the same course, type, time and rooms, drafts per plan draft,
 -- by series and id, which keeps whole series, with the union of lecturers and
--- POs. POs merge by PO and specialization with the union of semesters
+-- POs. Recommended semesters merge by PO, specialization and mandatory flag
 WITH member AS (
   SELECT
     entry.*,
     first_value(entry.id) OVER ordered AS keeper,
-    count(*) OVER same AS size
-  FROM (
-    SELECT id, "start", "end", NULL::uuid AS plan_draft, series_id, course, course_type, rooms, lecturer, po FROM schedule.schedule_entry
-    UNION ALL
-    SELECT id, "start", "end", plan_draft, series_id, course, course_type, rooms, lecturer, po FROM schedule.schedule_entry_draft
-  ) entry
-  WINDOW
-    same AS (PARTITION BY entry.plan_draft, entry.course, entry.course_type, entry."start", entry."end", ARRAY (SELECT room FROM unnest(entry.rooms) room ORDER BY room)),
-    ordered AS (same ORDER BY entry.series_id, entry.id)
+      count(*) OVER same AS size
+      FROM (
+        SELECT
+          id,
+          "start",
+          "end",
+          NULL::uuid AS plan_draft,
+          series_id,
+          course,
+          course_type,
+          rooms,
+          lecturer,
+          po
+        FROM
+          schedule.schedule_entry
+        UNION ALL
+        SELECT
+          id,
+          "start",
+          "end",
+          plan_draft,
+          series_id,
+          course,
+          course_type,
+          rooms,
+          lecturer,
+          po
+        FROM
+          schedule.schedule_entry_draft) entry
+WINDOW same AS (PARTITION BY entry.plan_draft,
+  entry.course,
+  entry.course_type,
+  entry."start",
+  entry."end",
+  ARRAY (
+    SELECT
+      room
+    FROM
+      unnest(entry.rooms) room
+    ORDER BY
+      room)),
+  ordered AS (
+same
+  ORDER BY
+    entry.series_id,
+    entry.id)
 ),
 coinciding AS (
   SELECT
@@ -175,10 +244,10 @@ lecturers AS (
     coinciding.keeper,
     coinciding."start",
     coinciding.plan_draft,
-    array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) AS lecturer
+    coalesce(array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) FILTER (WHERE lecturer.id IS NOT NULL), '{}') AS lecturer
   FROM
     coinciding
-    CROSS JOIN unnest(coinciding.lecturer) lecturer(id)
+    LEFT JOIN unnest(coinciding.lecturer) lecturer(id) ON TRUE
   GROUP BY
     coinciding.keeper,
     coinciding."start",
@@ -187,9 +256,11 @@ lecturers AS (
 po_semesters AS (
   SELECT
     coinciding.keeper,
+    coinciding."start",
+    coinciding.plan_draft,
     element.value ->> 'po' AS po,
     element.value ->> 'specialization' AS specialization,
-    bool_or((element.value ->> 'mandatory')::boolean) AS mandatory,
+(element.value ->> 'mandatory')::boolean AS mandatory,
     coalesce(jsonb_agg(DISTINCT semester.value ORDER BY semester.value) FILTER (WHERE semester.value IS NOT NULL), '[]') AS semesters
   FROM
     coinciding
@@ -197,8 +268,11 @@ po_semesters AS (
     LEFT JOIN jsonb_array_elements(element.value -> 'recommendedSemester') semester ON TRUE
   GROUP BY
     coinciding.keeper,
+    coinciding."start",
+    coinciding.plan_draft,
     element.value ->> 'po',
-    element.value ->> 'specialization'
+    element.value ->> 'specialization',
+(element.value ->> 'mandatory')::boolean
 ),
 merged AS (
   SELECT
@@ -206,15 +280,13 @@ merged AS (
     lecturers."start",
     lecturers.plan_draft,
     lecturers.lecturer,
-    jsonb_agg(jsonb_build_object(
-      'po', po_semesters.po,
-      'specialization', po_semesters.specialization,
-      'recommendedSemester', po_semesters.semesters,
-      'mandatory', po_semesters.mandatory)
-    ORDER BY po_semesters.po, po_semesters.specialization) AS po
+    coalesce(jsonb_agg(jsonb_build_object('po', po_semesters.po, 'specialization', po_semesters.specialization, 'recommendedSemester', po_semesters.semesters, 'mandatory', po_semesters.mandatory)
+      ORDER BY po_semesters.po, po_semesters.specialization, po_semesters.mandatory DESC) FILTER (WHERE po_semesters.keeper IS NOT NULL), '[]') AS po
   FROM
     lecturers
-    JOIN po_semesters USING (keeper)
+    LEFT JOIN po_semesters ON po_semesters.keeper = lecturers.keeper
+      AND po_semesters."start" = lecturers."start"
+      AND po_semesters.plan_draft IS NOT DISTINCT FROM lecturers.plan_draft
   GROUP BY
     lecturers.keeper,
     lecturers."start",
@@ -248,10 +320,9 @@ kept_drafts AS (
 ),
 removed_drafts AS (
   DELETE FROM schedule.schedule_entry_draft draft USING coinciding
-  WHERE coinciding.plan_draft IS NOT NULL
-    AND draft.id = coinciding.id
-    AND coinciding.id <> coinciding.keeper
-)
+WHERE coinciding.plan_draft IS NOT NULL
+  AND draft.id = coinciding.id
+  AND coinciding.id <> coinciding.keeper)
 DELETE FROM schedule.schedule_entry entry USING coinciding
 WHERE coinciding.plan_draft IS NULL
   AND entry.id = coinciding.id
@@ -274,21 +345,64 @@ ALTER TABLE schedule.booking
 -- !Downs
 -- schedule entries, drafts and bookings reference the first module of their
 -- course by title and id again, merged entries stay merged
-ALTER TABLE schedule.schedule_entry ADD COLUMN module uuid REFERENCES modules.module(id);
+ALTER TABLE schedule.schedule_entry
+  ADD COLUMN module uuid REFERENCES modules.module(id);
 
-ALTER TABLE schedule.schedule_entry_draft ADD COLUMN module uuid REFERENCES modules.module(id);
+ALTER TABLE schedule.schedule_entry_draft
+  ADD COLUMN module uuid REFERENCES modules.module(id);
 
-ALTER TABLE schedule.booking ADD COLUMN module uuid REFERENCES modules.module(id);
+ALTER TABLE schedule.booking
+  ADD COLUMN module uuid REFERENCES modules.module(id);
 
-UPDATE schedule.schedule_entry entry
-SET module = (SELECT course_module.module FROM courses.course_module course_module JOIN modules.module module ON module.id = course_module.module WHERE course_module.course = entry.course ORDER BY module.title, module.id LIMIT 1);
+UPDATE
+  schedule.schedule_entry entry
+SET
+  module =(
+    SELECT
+      course_module.module
+    FROM
+      courses.course_module course_module
+      JOIN modules.module module ON module.id = course_module.module
+    WHERE
+      course_module.course = entry.course
+    ORDER BY
+      module.title,
+      module.id
+    LIMIT 1);
 
-UPDATE schedule.schedule_entry_draft draft
-SET module = (SELECT course_module.module FROM courses.course_module course_module JOIN modules.module module ON module.id = course_module.module WHERE course_module.course = draft.course ORDER BY module.title, module.id LIMIT 1);
+UPDATE
+  schedule.schedule_entry_draft draft
+SET
+  module =(
+    SELECT
+      course_module.module
+    FROM
+      courses.course_module course_module
+      JOIN modules.module module ON module.id = course_module.module
+    WHERE
+      course_module.course = draft.course
+    ORDER BY
+      module.title,
+      module.id
+    LIMIT 1);
 
-UPDATE schedule.booking booking
-SET module = (SELECT course_module.module FROM courses.course_module course_module JOIN modules.module module ON module.id = course_module.module WHERE course_module.course = booking.course ORDER BY module.title, module.id LIMIT 1)
-WHERE booking.course IS NOT NULL;
+UPDATE
+  schedule.booking booking
+SET
+  module =(
+    SELECT
+      course_module.module
+    FROM
+      courses.course_module course_module
+      JOIN modules.module module ON module.id = course_module.module
+    WHERE
+      course_module.course = booking.course
+    ORDER BY
+      module.title,
+      module.id
+    LIMIT 1)
+WHERE
+  booking.course IS NOT NULL;
 
 ALTER TABLE schedule.schedule_entry
   DROP COLUMN course,
@@ -318,3 +432,4 @@ WHERE
   module_json -> 'metadata' -> 'taughtWith' IS NULL;
 
 DROP SCHEMA courses CASCADE;
+

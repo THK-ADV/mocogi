@@ -74,6 +74,19 @@ final class CourseRepository @Inject() (
       }.transactionally
     )
 
+  /** Adds the module to the course, returning false if the course does not exist. */
+  def addModule(id: UUID, module: UUID): Future[Boolean] =
+    db.run(
+      lock(Set(id)).flatMap { found =>
+        if !found then DBIO.successful(false)
+        else
+          assignable(Set(module)) >>
+            sqlu"""INSERT INTO courses.course_module(course, module)
+                   VALUES (${id.toString}::uuid, ${module.toString}::uuid)
+                   ON CONFLICT DO NOTHING""".map(_ => true)
+      }.transactionally
+    )
+
   /** All courses with the ids of their modules, see `courses.course_options`. */
   def options(): Future[String] =
     db.run(sql"SELECT courses.course_options()".as[String].head)
