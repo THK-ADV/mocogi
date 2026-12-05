@@ -1,0 +1,2811 @@
+openapi: 3.1.0
+info:
+  title: mocogi API
+  version: "1.0"
+  description: |
+    REST API of mocogi: modules, POs, module catalogs, exam lists, schedule and exam planning.
+
+    - **Auth**: Read endpoints are public unless they declare `bearerAuth`. Others expect a Keycloak JWT
+      (`Authorization: Bearer <token>`). Missing or invalid tokens yield `401`, missing permissions `403`.
+      Permissions (`GET /permissions/types`) are granted per person, optionally restricted to POs (`context`).
+    - **IDs**: modules, courses, exams, rooms, entries and plan drafts use UUIDs; core data (POs, persons,
+      study programs, …) uses string IDs such as `inf_mi5`.
+    - **Semesters** are written as `wise_2025` or `sose_2026`. Timestamps are ISO-8601 instants, `from`/`to`
+      query parameters epoch milliseconds.
+    - **Caching**: public reads are cached server-side. `Cache-Control: no-cache` bypasses the cache.
+    - **Errors** are JSON objects with a `message`, see `Error`.
+
+    The YAML format of module files is described in [module-yaml-spec.md](module-yaml-spec.md).
+servers:
+  - url: https://mate.gm.th-koeln.de/api
+    description: Production
+  - url: http://localhost:9000
+    description: Local development
+tags:
+  - name: User
+  - name: Core data
+  - name: Modules
+  - name: Module drafts
+  - name: Module reviews
+  - name: Module permissions
+  - name: Module catalogs
+  - name: Exam lists
+  - name: Courses
+  - name: Schedule
+  - name: Bookings
+  - name: Schedule plan drafts
+  - name: Exams
+  - name: Exam planning
+paths:
+  # User
+  /user:
+    get:
+      tags: [User]
+      summary: Current user with privileges
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: User info
+          content: { application/json: { schema: { $ref: "#/components/schemas/UserInfo" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /user-privileges:
+    get:
+      tags: [User]
+      summary: Study programs for which the user may preview or create artifacts
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Privileges per study program
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    studyProgram: { $ref: "#/components/schemas/StudyProgramView" }
+                    canCreate: { type: boolean }
+                    canPreview: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /userSettings:
+    get:
+      tags: [User]
+      summary: Settings of the current user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Arbitrary JSON stored by the client
+          content: { application/json: { schema: { type: object } } }
+        "404": { description: No settings stored }
+    put:
+      tags: [User]
+      summary: Replace the settings of the current user
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "204": { description: Saved }
+
+  # Core data
+  /locations:
+    get:
+      tags: [Core data]
+      summary: Locations
+      responses: { "200": { $ref: "#/components/responses/IDLabels" } }
+  /languages:
+    get:
+      tags: [Core data]
+      summary: Languages
+      responses: { "200": { $ref: "#/components/responses/IDLabels" } }
+  /status:
+    get:
+      tags: [Core data]
+      summary: Module statuses (`active`, `inactive`)
+      responses: { "200": { $ref: "#/components/responses/IDLabels" } }
+  /moduleTypes:
+    get:
+      tags: [Core data]
+      summary: Module types, e.g. `module`, `generic_module`
+      responses: { "200": { $ref: "#/components/responses/IDLabels" } }
+  /seasons:
+    get:
+      tags: [Core data]
+      summary: Seasons in which modules are offered
+      responses: { "200": { $ref: "#/components/responses/IDLabels" } }
+  /assessmentMethods:
+    get:
+      tags: [Core data]
+      summary: Assessment methods
+      parameters:
+        - name: source
+          in: query
+          description: "`rpo` returns only methods of the RPO. Any other query parameter yields `400`."
+          schema: { type: string, enum: [rpo] }
+      responses:
+        "200": { $ref: "#/components/responses/IDLabels" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /assessmentMethods/counts:
+    get:
+      tags: [Core data]
+      summary: Number of modules per RPO assessment method
+      responses:
+        "200":
+          description: Map of assessment method ID to module count
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: { type: integer } }
+  /identities:
+    get:
+      tags: [Core data]
+      summary: Persons and groups
+      parameters:
+        - name: images
+          in: query
+          description: Adds `imageUrl` to each identity
+          schema: { type: boolean, default: false }
+        - name: employmentType
+          in: query
+          schema: { $ref: "#/components/schemas/EmploymentType" }
+      responses:
+        "200":
+          description: Identities
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Identity" } }
+  /pos:
+    get:
+      tags: [Core data]
+      summary: POs
+      parameters:
+        - name: valid
+          in: query
+          description: "`true` returns only POs valid today, `false` all or those in `ids`"
+          schema: { type: boolean, default: true }
+        - name: ids
+          in: query
+          description: Comma-separated PO IDs, only with `valid=false`
+          schema: { type: string, example: "inf_mi4,inf_mi5" }
+      responses:
+        "200":
+          description: POs
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PO" } }
+  /degrees:
+    get:
+      tags: [Core data]
+      summary: Degrees
+      responses:
+        "200":
+          description: Degrees
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Degree" } }
+  /studyPrograms:
+    get:
+      tags: [Core data]
+      summary: Study programs with their PO and specialization
+      description: |
+        One entry per PO and specialization. Modules are linked to POs, not to study programs; a study program such
+        as `inf_mi` has several POs (`inf_mi4`, `inf_mi5`).
+      parameters:
+        - name: filter
+          in: query
+          description: "`currently-active`: started and not expired; `not-expired`: additionally future POs"
+          schema: { type: string, enum: [not-expired, currently-active], default: not-expired }
+      responses:
+        "200":
+          description: Study programs
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/StudyProgramView" } }
+  /specializations:
+    get:
+      tags: [Core data]
+      summary: Specializations of POs
+      responses:
+        "200":
+          description: Specializations
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Specialization" } }
+  /examPhases:
+    get:
+      tags: [Core data]
+      summary: Exam phases, labeled in the request language
+      responses:
+        "200":
+          description: Exam phases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { $ref: "#/components/schemas/ExamPhase" }
+                    label: { type: string }
+                    abbrev: { type: string }
+  /rooms:
+    get:
+      tags: [Core data]
+      summary: Rooms
+      parameters:
+        - name: examCapacityOnly
+          in: query
+          description: Only rooms with an exam capacity
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Rooms
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Room" } }
+  /teachingUnits:
+    get:
+      tags: [Core data]
+      summary: Teaching units (Lehreinheiten)
+      responses:
+        "200":
+          description: Teaching units
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties: { id: { type: string, format: uuid }, label: { type: string } }
+  /core-data/{entity}:
+    parameters:
+      - $ref: "#/components/parameters/Entity"
+    get:
+      tags: [Core data]
+      summary: All entries of a core data entity, uncached and in their editable form
+      responses:
+        "200":
+          description: Entries, see `CoreDataEntry`
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/CoreDataEntry" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Core data]
+      summary: Create an entry (admin)
+      description: "`id` is required, except for `teachingunits` and `rooms` where a UUID is generated if missing."
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CoreDataEntry" } } }
+      responses:
+        "201":
+          description: Created entry
+          content: { application/json: { schema: { $ref: "#/components/schemas/CoreDataEntry" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /core-data/{entity}/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Entity"
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [Core data]
+      summary: Replace an entry (admin)
+      description: A body `id` must match the path. The `kind` of an identity cannot change.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CoreDataEntry" } } }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # Modules
+  /modules:
+    get:
+      tags: [Modules]
+      summary: Modules in one of several projections
+      description: |
+        The query parameters select the projection. Only these combinations are supported, others yield `404`:
+
+        | Query | Response items |
+        |---|---|
+        | – | `ModuleCore` of live modules |
+        | `source=all` | `ModuleCore` of live and newly created (draft) modules |
+        | `select=metadata` | `{ id, metadata: Metadata }` |
+        | `extend=true` | `ModuleView` |
+        | `type=generic` (`&source=all`) | generic modules `{ id, title, abbrev, pos }` |
+        | `select=metadata&active=true&po={po}` | `ModuleWithCompanion` of active modules of the PO |
+      parameters:
+        - { name: select, in: query, schema: { type: string, enum: [metadata] } }
+        - { name: extend, in: query, schema: { type: boolean } }
+        - { name: type, in: query, schema: { type: string, enum: [generic] } }
+        - { name: active, in: query, schema: { type: boolean } }
+        - { name: po, in: query, schema: { type: string, example: inf_mi5 } }
+        - { name: source, in: query, schema: { type: string, enum: [live, all], default: live } }
+      responses:
+        "200":
+          description: Modules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: "#/components/schemas/ModuleCore"
+                    - type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        metadata: { $ref: "#/components/schemas/Metadata" }
+                    - $ref: "#/components/schemas/ModuleView"
+                    - type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        title: { type: string }
+                        abbrev: { type: string }
+                        pos: { type: array, items: { type: string } }
+                    - $ref: "#/components/schemas/ModuleWithCompanion"
+        "404": { description: Unsupported combination of query parameters }
+  /modules/{id}:
+    get:
+      tags: [Modules]
+      summary: Published module
+      parameters:
+        - $ref: "#/components/parameters/ModuleId"
+        - name: extend
+          in: query
+          description: Returns `ModuleDetails` with resolved references instead of `Module`
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Module
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Module"
+                  - $ref: "#/components/schemas/ModuleDetails"
+        "404": { $ref: "#/components/responses/NotFound" }
+  /modules/{id}/latest:
+    get:
+      tags: [Modules]
+      summary: Latest version of a module, i.e. its draft if any, otherwise the preview branch
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ModuleId"
+        - name: extend
+          in: query
+          description: Returns `ModuleDetails` instead of `Module`
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Module
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Module"
+                  - $ref: "#/components/schemas/ModuleDetails"
+        "404": { $ref: "#/components/responses/NotFound" }
+  /modules/{id}/options:
+    get:
+      tags: [Modules]
+      summary: Published modules that are options of a generic module
+      parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+      responses:
+        "200":
+          description: Module options
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    title: { type: string }
+                    abbreviation: { type: string }
+                    status: { type: string }
+  /modules/{id}/history:
+    get:
+      tags: [Modules]
+      summary: Versions of a module from git, newest first
+      description: Requires edit rights on the module or a `module` permission for one of its POs.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+      responses:
+        "200":
+          description: Module versions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    commitId: { type: string }
+                    committedAt: { type: string, format: date-time }
+                    semester: { $ref: "#/components/schemas/Semester" }
+                    content:
+                      type: object
+                      description: "`parsed` with `module` and the YAML `fileContent`, `deleted` or `parseError` with `message`"
+                      properties:
+                        type: { type: string, enum: [parsed, deleted, parseError] }
+                        module:
+                          type: object
+                          properties: { id: { type: string, format: uuid }, title: { type: string }, abbrev: { type: string } }
+                        fileContent: { type: string }
+                        message: { type: string }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /modules/{moduleId}/assessmentMethods:
+    parameters:
+      - { name: moduleId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Modules]
+      summary: Assessment methods permitted for a module
+      description: Falls back to all RPO methods if none are configured.
+      responses:
+        "200":
+          description: Assessment method IDs
+          content: { application/json: { schema: { type: array, items: { type: string } } } }
+    put:
+      tags: [Modules]
+      summary: Replace the permitted assessment methods of a module
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: array, items: { type: string } } } }
+      responses:
+        "204": { description: Replaced }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /modules/{module}/exams:
+    get:
+      tags: [Exams]
+      summary: Exams of a live module for the module editor
+      description: Requires edit rights on the module. Child and generic modules have no own exams.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: module, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Module exams
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title: { type: string }
+                  hasOwnExams: { type: boolean }
+                  exams:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        modules: { type: array, items: { $ref: "#/components/schemas/ModuleRef" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /modules/parse:
+    put:
+      tags: [Modules]
+      summary: Parse and validate a module file
+      description: Parse and validation errors yield `500` with the error as `message`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        description: Module file (YAML front matter and Markdown), see module-yaml-spec.md
+        content: { text/plain: { schema: { type: string } } }
+      responses:
+        "200":
+          description: Parsed module whose metadata references are resolved to full objects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metadata: { type: object }
+                  deContent: { $ref: "#/components/schemas/ModuleContent" }
+                  enContent: { $ref: "#/components/schemas/ModuleContent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { description: Invalid module }
+  /git/latestModuleUpdate:
+    get:
+      tags: [Modules]
+      summary: Date of the latest change in the modules folder
+      responses:
+        "200":
+          description: Timestamp or `null`
+          content: { application/json: { schema: { type: [string, "null"], format: date-time } } }
+
+  # Module drafts
+  /moduleDrafts:
+    get:
+      tags: [Module drafts]
+      summary: Modules the user may edit, with draft state
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Modules of the user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direct: { type: array, items: { $ref: "#/components/schemas/UserModule" }, description: Modules with own edit rights }
+                  indirect: { type: array, items: { $ref: "#/components/schemas/UserModule" }, description: Modules of POs with `module` permission }
+                  pos: { type: array, items: { type: string }, description: POs with `module` permission }
+                  accreditationPOs: { type: array, items: { type: string } }
+    post:
+      tags: [Module drafts]
+      summary: Create a new module (admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/VersionScheme" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Module" } } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string, format: uuid } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleDrafts/branch-consistency:
+    get:
+      tags: [Module drafts]
+      summary: Compare module drafts with git branches (admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Consistency report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  isConsistent: { type: boolean }
+                  checkedAt: { type: string, format: date-time }
+                  moduleDraftCount: { type: integer }
+                  moduleBranchCount: { type: integer }
+                  branchesWithoutDraft:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        moduleId: { type: string, format: uuid }
+                        title: { type: [string, "null"] }
+                        ects: { type: [number, "null"] }
+                        branchName: { type: string }
+                        branchUrl: { type: string }
+                  draftsWithoutBranch:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        moduleId: { type: string, format: uuid }
+                        title: { type: string }
+                        ects: { type: number }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleDrafts/{id}:
+    parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+    get:
+      tags: [Module drafts]
+      summary: Draft state of a module
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Draft state, `published` without draft
+          content: { application/json: { schema: { $ref: "#/components/schemas/ModuleDraftState" } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [Module drafts]
+      summary: Create or update the draft of a module
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/VersionScheme" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Module" } } }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [Module drafts]
+      summary: Discard the draft with its reviews, merge request and branch
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleDrafts/{id}/keys:
+    get:
+      tags: [Module drafts]
+      summary: Changed keys of the draft
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+      responses:
+        "200":
+          description: Keys with labels in the request language
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keysToBeReviewed: { type: array, items: { $ref: "#/components/schemas/ModuleKey" } }
+                  modifiedKeys: { type: array, items: { $ref: "#/components/schemas/ModuleKey" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleDrafts/{id}/mrurl:
+    get:
+      tags: [Module drafts]
+      summary: URL of the draft's merge request
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+      responses:
+        "200":
+          description: URL
+          content: { application/json: { schema: { type: string } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: No merge request }
+
+  # Module reviews
+  /moduleReviews:
+    get:
+      tags: [Module reviews]
+      summary: Reviews assigned to the user (all for admins)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Reviews
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ReviewerApproval" } }
+    put:
+      tags: [Module reviews]
+      summary: Approve or reject reviews
+      description: The user must have a pending review among `reviews`, unless admin.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, reviews]
+              properties:
+                action: { type: string, enum: [approve, reject] }
+                comment: { type: string }
+                reviews: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "204": { description: Updated }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleReviews/{id}:
+    parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+    get:
+      tags: [Module reviews]
+      summary: Reviews of a module draft
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Reviews
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ModuleReview" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Module reviews]
+      summary: Request a review of the module draft
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: Review requested }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [Module reviews]
+      summary: Withdraw the review
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Withdrawn }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleReviews/{id}/ff:
+    post:
+      tags: [Module reviews]
+      summary: Skip the review (requires `approval-fast-forward` for the module's PO)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/ModuleId" }]
+      responses:
+        "201": { description: Fast-forwarded }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleReviewKeys:
+    get:
+      tags: [Module reviews]
+      summary: Keys whose change requires a review by the PAV
+      responses:
+        "200":
+          description: Keys with German labels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties: { id: { type: string }, label: { type: string } }
+
+  # Module permissions
+  /moduleUpdatePermissions/{moduleId}:
+    parameters:
+      - { name: moduleId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Module permissions]
+      summary: Persons explicitly granted edit rights on a module
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Identity IDs
+          content: { application/json: { schema: { type: array, items: { type: string } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Module permissions]
+      summary: Replace the granted edit rights of a module
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: array, items: { type: string }, description: Identity IDs } } }
+      responses:
+        "204": { description: Replaced }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /permissions:
+    get:
+      tags: [Module permissions]
+      summary: All permissions (admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Permissions
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Permission" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Module permissions]
+      summary: Grant a permission (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permType, person]
+              properties:
+                permType: { type: object, properties: { id: { $ref: "#/components/schemas/PermissionTypeId" } } }
+                person: { type: string, description: Identity ID }
+                context: { type: [array, "null"], items: { type: string }, description: "PO IDs, `null` for all" }
+      responses:
+        "201": { description: Created }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /permissions/types:
+    get:
+      tags: [Module permissions]
+      summary: Permission types (admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Permission types
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PermissionType" } }
+  /permissions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [Module permissions]
+      summary: Replace the context of a permission (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: [array, "null"], items: { type: string }, description: PO IDs } } }
+      responses:
+        "204": { description: Updated }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Module permissions]
+      summary: Revoke a permission (admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # Module catalogs
+  /moduleCatalogs:
+    get:
+      tags: [Module catalogs]
+      summary: Current published module catalog (Modulhandbuch) of each PO
+      responses:
+        "200":
+          description: Published catalogs
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PublishedDocument" } }
+  /moduleCatalogs/file/{filename}:
+    get:
+      tags: [Module catalogs]
+      summary: Download a published module catalog
+      parameters: [{ $ref: "#/components/parameters/Filename" }]
+      responses:
+        "200": { $ref: "#/components/responses/Pdf" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /moduleCatalogs/{po}/genericModules:
+    get:
+      tags: [Module catalogs]
+      summary: Active generic modules of a PO
+      description: Requires `artifacts-preview` for the PO.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      responses:
+        "200":
+          description: Generic modules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties: { id: { type: string, format: uuid }, title: { type: string }, abbrev: { type: string } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleCatalogs/{po}/configOptions:
+    get:
+      tags: [Module catalogs]
+      summary: Options for configuring the module catalog of a PO
+      description: Requires `artifacts-preview` for the PO.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      responses:
+        "200":
+          description: Config options
+          content: { application/json: { schema: { $ref: "#/components/schemas/ModuleCatalogConfigOptions" } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleCatalogs/preview/{po}:
+    post:
+      tags: [Module catalogs]
+      summary: Render a module catalog preview
+      description: "Requires `artifacts-preview` for the PO and `Accept: application/pdf`."
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ModuleCatalogConfig" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Pdf" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "415": { description: "`Accept` is not `application/pdf`" }
+  /moduleCatalogs/{po}:
+    put:
+      tags: [Module catalogs]
+      summary: Publish the module catalog of the current semester
+      description: Requires `artifacts-create` for the PO. Replaces the PO's current catalog.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ModuleCatalogConfig" } } }
+      responses:
+        "204": { description: Published }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /moduleCatalogIntros:
+    get:
+      tags: [Module catalogs]
+      summary: Intro files of the POs for which the user may create artifacts
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Intro files
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties: { po: { type: string }, lastModified: { type: string, format: date-time } }
+  /moduleCatalogIntros/{po}:
+    post:
+      tags: [Module catalogs]
+      summary: Upload the intro of a PO's module catalog as Word file
+      description: Requires `artifacts-preview` for the PO.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+            schema: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # Exam lists
+  /examLists:
+    get:
+      tags: [Exam lists]
+      summary: Published exam lists (Prüfungslisten)
+      parameters:
+        - { name: po, in: query, schema: { type: string } }
+        - { name: semester, in: query, description: Returns the lists of this semester, schema: { $ref: "#/components/schemas/SemesterId" } }
+        - { name: latestOnly, in: query, description: Only the latest semester of each PO, schema: { type: boolean, default: true } }
+      responses:
+        "200":
+          description: Exam lists
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ExamList" } }
+  /examLists/semesters:
+    get:
+      tags: [Exam lists]
+      summary: Semesters with exam lists, plus the current and next one
+      responses:
+        "200":
+          description: Semesters
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Semester" } }
+  /examLists/file/{filename}:
+    get:
+      tags: [Exam lists]
+      summary: Download a published exam list
+      parameters: [{ $ref: "#/components/parameters/Filename" }]
+      responses:
+        "200": { $ref: "#/components/responses/Pdf" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examLists/{id}/entries:
+    get:
+      tags: [Exam lists]
+      summary: Module rows of a published exam list
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Entries
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ExamListEntry" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examLists/configOptions/{po}:
+    get:
+      tags: [Exam lists]
+      summary: Candidate modules of the exam list of a PO
+      description: Requires `artifacts-preview` for the PO.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      responses:
+        "200":
+          description: Candidates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  modules: { type: array, items: { $ref: "#/components/schemas/ExamListModuleOption" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examLists/config/{po}:
+    parameters: [{ $ref: "#/components/parameters/PO" }]
+    get:
+      tags: [Exam lists]
+      summary: Stored exam list configuration of a PO
+      description: Requires `artifacts-preview` for the PO.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Configuration or `null` if none is stored
+          content:
+            application/json:
+              schema: { oneOf: [{ $ref: "#/components/schemas/ExamListConfig" }, { type: "null" }] }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Exam lists]
+      summary: Store the exam list configuration of a PO, shared by all its editors
+      description: Requires `artifacts-create` for the PO.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExamListConfig" } } }
+      responses:
+        "204": { description: Stored }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examLists/preview/{po}:
+    post:
+      tags: [Exam lists]
+      summary: Render an exam list preview
+      description: "Requires `artifacts-preview` for the PO and `Accept: application/pdf`."
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExamListConfig" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Pdf" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { description: "`Accept` is not `application/pdf`" }
+  /examLists/{po}:
+    put:
+      tags: [Exam lists]
+      summary: Publish the exam list for the semester of the configuration
+      description: Requires `artifacts-create` for the PO.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExamListConfig" } } }
+      responses:
+        "204": { description: Published }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examLoad/{po}:
+    get:
+      tags: [Exam lists]
+      summary: Exam load (Prüfungslast) of a PO as CSV
+      description: Requires `artifacts-preview` for the PO.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/PO" }]
+      responses:
+        "200":
+          description: CSV file `{po}.csv`
+          content: { text/csv: { schema: { type: string } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # Courses
+  /courses:
+    get:
+      tags: [Courses]
+      summary: Courses with their modules and the modules without course
+      description: Requires `schedule-planning`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Courses
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  courses: { type: array, items: { $ref: "#/components/schemas/Course" } }
+                  modulesWithoutCourse: { type: array, items: { $ref: "#/components/schemas/ModuleRef" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Courses]
+      summary: Create a course (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CourseInput" } } }
+      responses:
+        "201":
+          description: Created course
+          content: { application/json: { schema: { $ref: "#/components/schemas/Course" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /courses/options:
+    get:
+      tags: [Courses]
+      summary: Courses with module IDs, module management and teaching units, for filters and editors
+      responses:
+        "200":
+          description: Course options
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+                    abbrev: { type: string }
+                    modules: { type: array, items: { type: string, format: uuid } }
+                    moduleManagement: { type: array, items: { type: string } }
+                    teachingUnits: { type: array, items: { type: string, format: uuid } }
+  /courses/merge:
+    post:
+      tags: [Courses]
+      summary: Merge courses into a target course (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, sources, name, abbrev, phase]
+              properties:
+                target: { type: string, format: uuid }
+                sources: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+                name: { type: string }
+                abbrev: { type: string }
+                phase: { $ref: "#/components/schemas/CoursePhase" }
+      responses:
+        "204": { description: Merged }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /courses/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    put:
+      tags: [Courses]
+      summary: Replace a course (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CourseInput" } } }
+      responses:
+        "200":
+          description: Updated course
+          content: { application/json: { schema: { $ref: "#/components/schemas/Course" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Courses]
+      summary: Delete a course (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Referenced by a schedule entry or booking }
+  /courses/{id}/defaults:
+    get:
+      tags: [Courses]
+      summary: Lecturers and POs of the course's modules as defaults for schedule entries
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Defaults
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lecturers: { type: array, items: { type: string } }
+                  pos: { type: array, items: { $ref: "#/components/schemas/POAssignment" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /courses/{id}/modules/{module}:
+    put:
+      tags: [Courses]
+      summary: Add a module to a course (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { name: module, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Added }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # Schedule
+  /semesters:
+    get:
+      tags: [Schedule]
+      summary: Current and next semester
+      responses:
+        "200":
+          description: Semesters
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Semester" } }
+  /semesterPlan:
+    get:
+      tags: [Schedule]
+      summary: Semester plan (lecture periods, exams, breaks, …)
+      parameters:
+        - name: semester
+          in: query
+          description: Defaults to the current and next semester
+          schema: { $ref: "#/components/schemas/SemesterId" }
+      responses:
+        "200":
+          description: Semester plan entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    start: { type: string, format: date }
+                    end: { type: string, format: date }
+                    type: { type: string, enum: [exam, lecture, semester_break, block, project, closed_building, self_study] }
+                    teachingUnit: { type: [string, "null"], format: uuid }
+                    teachingUnitLabel: { type: [string, "null"] }
+                    semesterIndex: { type: [array, "null"], items: { type: integer } }
+                    phase: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /holidays:
+    get:
+      tags: [Schedule]
+      summary: Public holidays in NRW of the current and next semester's years
+      responses:
+        "200":
+          description: Holidays
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties: { label: { type: string }, date: { type: string, format: date } }
+  /scheduleEntries:
+    get:
+      tags: [Schedule]
+      summary: Published schedule entries in a semester or time range
+      parameters: [{ $ref: "#/components/parameters/Semester" }, { $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
+      responses:
+        "200":
+          description: Schedule entries
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ScheduleEntry" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    post:
+      tags: [Schedule]
+      summary: Create schedule entries (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: "#/components/schemas/ScheduleEntryInput" } }
+      responses:
+        "201": { $ref: "#/components/responses/ScheduleEntries" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /scheduleEntries/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    put:
+      tags: [Schedule]
+      summary: Update a schedule entry (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ScheduleEntryInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ScheduleEntries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Schedule]
+      summary: Delete a schedule entry (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /scheduleEntries/{id}/series:
+    put:
+      tags: [Schedule]
+      summary: Update all entries of the series of an entry (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ScheduleEntryInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ScheduleEntries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /scheduleEntries/series/{seriesId}/occurrences:
+    get:
+      tags: [Schedule]
+      summary: Occurrences of a series (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/SeriesId" }]
+      responses:
+        "200": { $ref: "#/components/responses/SeriesOccurrences" }
+
+  # Bookings
+  /bookings:
+    get:
+      tags: [Bookings]
+      summary: Bookings of a kind in a semester or time range
+      description: "`kind=faculty` requires a token with the `employee` role."
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - { name: kind, in: query, required: true, schema: { $ref: "#/components/schemas/BookingKind" } }
+        - $ref: "#/components/parameters/Semester"
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: Bookings
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Booking" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Bookings]
+      summary: Create bookings (requires `schedule-booking`)
+      description: Occurrences of one series share `seriesId` and `kind`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: "#/components/schemas/BookingInput" } }
+      responses:
+        "201": { $ref: "#/components/responses/Bookings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /bookings/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    put:
+      tags: [Bookings]
+      summary: Update a booking (requires `schedule-booking`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/BookingInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Bookings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Bookings]
+      summary: Delete a booking (requires `schedule-booking`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /bookings/{id}/series:
+    put:
+      tags: [Bookings]
+      summary: Update all bookings of the series of a booking (requires `schedule-booking`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/BookingInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Bookings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /bookings/series/{seriesId}/occurrences:
+    get:
+      tags: [Bookings]
+      summary: Occurrences of a booking series (requires `schedule-booking`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/SeriesId" }]
+      responses:
+        "200": { $ref: "#/components/responses/SeriesOccurrences" }
+
+  # Schedule plan drafts
+  /schedulePlanDrafts:
+    get:
+      tags: [Schedule plan drafts]
+      summary: Schedule plan drafts (requires schedule planning view rights)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: semester, in: query, schema: { $ref: "#/components/schemas/SemesterId" } }
+        - { name: activeOnly, in: query, description: Only unpublished drafts, schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: Plan drafts
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PlanDraft" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Schedule plan drafts]
+      summary: Create a schedule plan draft (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody: { $ref: "#/components/requestBodies/PlanDraftInput" }
+      responses:
+        "201": { description: Created }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /schedulePlanDrafts/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Schedule plan drafts]
+      summary: Schedule plan draft with its semester
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Plan draft
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  planDraft: { $ref: "#/components/schemas/PlanDraft" }
+                  semester: { $ref: "#/components/schemas/Semester" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Schedule plan drafts]
+      summary: Delete an unpublished plan draft with its entries (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /schedulePlanDrafts/{id}/publish:
+    post:
+      tags: [Schedule plan drafts]
+      summary: Publish a plan draft, copying its entries into the live schedule (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "201": { description: Published }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /schedulePlanDrafts/{id}/scheduleEntries:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Schedule plan drafts]
+      summary: Entries of a plan draft in a semester or time range
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Semester" }, { $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
+      responses:
+        "200": { $ref: "#/components/responses/ScheduleEntries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Schedule plan drafts]
+      summary: Create entries in a plan draft (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: "#/components/schemas/ScheduleEntryInput" } }
+      responses:
+        "201": { $ref: "#/components/responses/ScheduleEntries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /schedulePlanDrafts/{id}/scheduleEntries/{entryId}:
+    parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/EntryId" }]
+    put:
+      tags: [Schedule plan drafts]
+      summary: Update an entry of a plan draft (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ScheduleEntryInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ScheduleEntries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Schedule plan drafts]
+      summary: Delete an entry of a plan draft (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /schedulePlanDrafts/{id}/scheduleEntries/{entryId}/series:
+    put:
+      tags: [Schedule plan drafts]
+      summary: Update all entries of the series of an entry in a plan draft (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/EntryId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ScheduleEntryInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ScheduleEntries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /schedulePlanDrafts/{id}/scheduleEntries/series/{seriesId}/occurrences:
+    get:
+      tags: [Schedule plan drafts]
+      summary: Occurrences of a series in a plan draft (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/SeriesId" }]
+      responses:
+        "200": { $ref: "#/components/responses/SeriesOccurrences" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # Exams
+  /exams:
+    get:
+      tags: [Exams]
+      summary: Exams with their modules and the active modules without exam (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Exams
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exams: { type: array, items: { $ref: "#/components/schemas/Exam" } }
+                  modulesWithoutExam: { type: array, items: { $ref: "#/components/schemas/ModuleRef" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Exams]
+      summary: Create an exam (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody: { $ref: "#/components/requestBodies/ExamInput" }
+      responses:
+        "201":
+          description: Created exam
+          content: { application/json: { schema: { $ref: "#/components/schemas/Exam" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /exams/merge:
+    post:
+      tags: [Exams]
+      summary: Merge exams into a target exam (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, sources, name]
+              properties:
+                target: { type: string, format: uuid }
+                sources: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+                name: { type: string }
+      responses:
+        "200":
+          description: Merged exam
+          content: { application/json: { schema: { $ref: "#/components/schemas/Exam" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /exams/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    put:
+      tags: [Exams]
+      summary: Replace name and modules of an exam (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody: { $ref: "#/components/requestBodies/ExamInput" }
+      responses:
+        "200":
+          description: Updated exam
+          content: { application/json: { schema: { $ref: "#/components/schemas/Exam" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Exams]
+      summary: Delete an exam (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Referenced by an appointment or a published exam list }
+
+  # Exam planning
+  /examPlans:
+    get:
+      tags: [Exam planning]
+      summary: Exam plan drafts (requires exam planning view rights)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: semester, in: query, schema: { $ref: "#/components/schemas/SemesterId" } }
+      responses:
+        "200":
+          description: Plan drafts
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PlanDraft" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Exam planning]
+      summary: Create an exam plan draft (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody: { $ref: "#/components/requestBodies/PlanDraftInput" }
+      responses:
+        "201": { description: Created }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /examPlans/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Exam planning]
+      summary: Exam plan draft with its semester
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Plan draft
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  planDraft: { $ref: "#/components/schemas/PlanDraft" }
+                  semester: { $ref: "#/components/schemas/Semester" }
+                  hasUnpublishedChanges: { type: boolean }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Exam planning]
+      summary: Delete an unpublished exam plan draft with its appointments (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The exam plan is published }
+  /examPlans/{id}/publish:
+    post:
+      tags: [Exam planning]
+      summary: Publish the current state of the exam plan; it stays editable (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Published }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examPlans/{id}/examPoolConfig:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Exam planning]
+      summary: Shared pool configuration of the exam plan
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Pool configuration
+          content: { application/json: { schema: { $ref: "#/components/schemas/ExamPoolConfig" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Exam planning]
+      summary: Replace the pool configuration (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExamPoolConfig" } } }
+      responses:
+        "200":
+          description: Stored pool configuration
+          content: { application/json: { schema: { $ref: "#/components/schemas/ExamPoolConfig" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examPlans/{id}/examEntries:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [Exam planning]
+      summary: Appointments of the exam plan draft, optionally overlapping `from`–`to`
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
+      responses:
+        "200": { $ref: "#/components/responses/ExamEntryDrafts" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Exam planning]
+      summary: Create appointments of existing exams (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                required: [exam, phase, assessmentMethod, start, end]
+                properties:
+                  exam: { type: string, format: uuid }
+                  phase: { $ref: "#/components/schemas/ExamPhase" }
+                  assessmentMethod: { type: string }
+                  start: { type: string, format: date-time }
+                  end: { type: string, format: date-time, description: Same day as `start` }
+                  expectedParticipants: { type: integer, minimum: 0 }
+      responses:
+        "201": { $ref: "#/components/responses/ExamEntryDrafts" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examPlans/{id}/examEntries/{entryId}:
+    parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/EntryId" }]
+    put:
+      tags: [Exam planning]
+      summary: Replace the planning fields of an appointment, keeping its rooms (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [start, end]
+              properties:
+                start: { type: string, format: date-time }
+                end: { type: string, format: date-time }
+                expectedParticipants: { type: [integer, "null"], minimum: 0 }
+                assessmentMethod: { type: [string, "null"] }
+      responses:
+        "200": { $ref: "#/components/responses/ExamEntryDrafts" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Exam planning]
+      summary: Delete an appointment (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examPlans/{id}/examEntries/{entryId}/rooms:
+    put:
+      tags: [Exam planning]
+      summary: Replace the room allocations of an appointment (requires `exam-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/EntryId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                required: [room, invigilators]
+                properties:
+                  room: { type: string, format: uuid }
+                  allocatedSeats: { type: [integer, "null"] }
+                  requiredInvigilators: { type: [integer, "null"] }
+                  invigilators: { type: array, items: { type: string } }
+                  partitionBy: { type: [string, "null"] }
+                  partitionValue: { type: [string, "null"] }
+      responses:
+        "200": { $ref: "#/components/responses/ExamEntryDrafts" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examPlans/{id}/assignInvigilators:
+    post:
+      tags: [Exam planning]
+      summary: Fill the open invigilator demand of the selected rooms (requires `exam-planning`)
+      description: Candidates are the `availableInvigilators` of the pool configuration. Returns all appointments.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                properties: { entry: { type: string, format: uuid }, room: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/ExamEntryDrafts" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /examPool:
+    get:
+      tags: [Exam planning]
+      summary: Exams of the published exam lists that still need an appointment
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: config
+          in: query
+          required: true
+          description: URL-encoded JSON `ExamPoolConfig`
+          content: { application/json: { schema: { $ref: "#/components/schemas/ExamPoolConfig" } } }
+      responses:
+        "200":
+          description: Pool offers, one per exam and phase
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    exam: { type: string, format: uuid }
+                    examName: { type: string }
+                    phase: { $ref: "#/components/schemas/ExamPhase" }
+                    modules:
+                      type: array
+                      items:
+                        type: object
+                        properties: { id: { type: string, format: uuid }, title: { type: string }, abbrev: { type: string } }
+                    firstExaminers: { type: array, items: { $ref: "#/components/schemas/IdentityRef" } }
+                    assessmentMethods: { type: array, items: { type: string } }
+                    sources:
+                      type: array
+                      description: Exam list rows of the offer, most recent list first
+                      items:
+                        type: object
+                        properties:
+                          examListEntry: { type: string, format: uuid }
+                          examList: { type: string, format: uuid }
+                          po: { type: string }
+                          date: { type: string, format: date }
+                          module: { type: string, format: uuid }
+                          moduleTitle: { type: string }
+                          moduleAbbrev: { type: string }
+                          firstExaminer: { type: string }
+                          secondExaminer: { type: string }
+                          assessmentMethods: { type: array, items: { type: string } }
+                          registrationPeriod: { type: object, properties: { start: { type: string, format: date }, end: { type: string, format: date } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /examEntries:
+    get:
+      tags: [Exam planning]
+      summary: Published exam appointments of a semester and/or overlapping `from`–`to`
+      description: Either `semester` or both `from` and `to` are required.
+      parameters: [{ $ref: "#/components/parameters/Semester" }, { $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
+      responses:
+        "200":
+          description: Published appointments
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ExamEntry" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /invigilations:
+    get:
+      tags: [Exam planning]
+      summary: Page of published appointments, optionally only those a person invigilates
+      description: Upcoming appointments earliest first, or with `past` ended ones most recent first.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: person, in: query, description: Identity ID, schema: { type: string } }
+        - { name: past, in: query, schema: { type: boolean, default: false } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Invigilation duties
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        start: { type: string, format: date-time }
+                        end: { type: string, format: date-time }
+                        examName: { type: string }
+                        semester: { $ref: "#/components/schemas/SemesterId" }
+                        phase: { $ref: "#/components/schemas/ExamPhase" }
+                        modules:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: string, format: uuid }
+                              title: { type: string }
+                              abbrev: { type: string }
+                              firstExaminer: { type: string }
+                        rooms:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              abbrev: { type: string }
+                              label: { type: string }
+                              partitionBy: { type: [string, "null"] }
+                              partitionValue: { type: [string, "null"] }
+                              invigilators: { type: array, items: { type: string } }
+                  publishedAt:
+                    type: object
+                    description: Last publication time per semester
+                    additionalProperties: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Keycloak access token
+
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    ModuleId: { name: id, in: path, required: true, description: Module ID, schema: { type: string, format: uuid } }
+    EntryId: { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }
+    SeriesId: { name: seriesId, in: path, required: true, schema: { type: string, format: uuid } }
+    PO: { name: po, in: path, required: true, description: PO ID, schema: { type: string, example: inf_mi5 } }
+    Filename: { name: filename, in: path, required: true, description: PDF filename without path, schema: { type: string } }
+    Entity:
+      name: entity
+      in: path
+      required: true
+      description: Case-insensitive
+      schema:
+        type: string
+        enum: [locations, languages, status, assessmentmethods, moduletypes, seasons, identities, pos, degrees, studyprograms, specializations, teachingunits, rooms]
+    Semester:
+      name: semester
+      in: query
+      description: Takes precedence over `from`/`to`
+      schema: { $ref: "#/components/schemas/SemesterId" }
+    From: { name: from, in: query, description: "Epoch milliseconds, together with `to`", schema: { type: integer, format: int64 } }
+    To: { name: to, in: query, description: "Epoch milliseconds, together with `from`", schema: { type: integer, format: int64 } }
+    VersionScheme:
+      name: Mocogi-Version-Scheme
+      in: header
+      required: true
+      description: Version of the module format
+      schema: { type: string, example: v1.0s }
+
+  requestBodies:
+    PlanDraftInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [semester]
+            properties: { semester: { $ref: "#/components/schemas/SemesterId" } }
+    ExamInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name, modules]
+            properties:
+              name: { type: string, description: "Non-empty, single line" }
+              modules: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthorized:
+      description: Missing or invalid token
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: Missing permission
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: Not found
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: Conflicts with existing data
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Pdf:
+      description: PDF document
+      content: { application/pdf: { schema: { type: string, contentMediaType: application/pdf } } }
+    IDLabels:
+      description: Entries with German and English labels
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: "#/components/schemas/IDLabel" } }
+    ScheduleEntries:
+      description: Schedule entries
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: "#/components/schemas/ScheduleEntry" } }
+    Bookings:
+      description: Bookings
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: "#/components/schemas/Booking" } }
+    SeriesOccurrences:
+      description: Occurrences of the series
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              properties:
+                id: { type: string, format: uuid }
+                start: { type: string, format: date-time }
+                end: { type: string, format: date-time }
+    ExamEntryDrafts:
+      description: Exam appointment drafts
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: "#/components/schemas/ExamEntryDraft" } }
+
+  schemas:
+    Error:
+      type: object
+      description: In production, generic errors carry a `type` and a log reference as `message`.
+      properties:
+        type: { type: string }
+        message: { type: string }
+        errors: { type: object, description: Validation errors per JSON path }
+    IDLabel:
+      type: object
+      properties:
+        id: { type: string }
+        deLabel: { type: string }
+        enLabel: { type: string }
+    SemesterId: { type: string, pattern: "^(wise|sose)_\\d{4}$", example: wise_2025 }
+    Semester:
+      type: object
+      properties:
+        id: { $ref: "#/components/schemas/SemesterId" }
+        abbrev: { type: string, enum: [wise, sose] }
+        year: { type: integer }
+        deLabel: { type: string }
+        enLabel: { type: string }
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+    ExamPhase:
+      type: string
+      enum: [wise_1, sose_1, sose_2, off_wise, off_sose, off_schedule, none]
+    EmploymentType: { type: string, enum: [prof, wma, adjunct_lecturer, unknown] }
+    Identity:
+      type: object
+      description: A person, group or unknown identity (e.g. `nn`) distinguished by `kind`
+      required: [id, kind]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [person, group, unknown] }
+        label: { type: string, description: Group and unknown only }
+        lastname: { type: string }
+        firstname: { type: string }
+        title: { type: string }
+        faculties: { type: array, items: { type: string } }
+        abbreviation: { type: string }
+        campusId: { type: [string, "null"] }
+        isActive: { type: boolean }
+        employmentType: { $ref: "#/components/schemas/EmploymentType" }
+        websiteUrl: { type: [string, "null"] }
+        imageUrl: { type: [string, "null"], description: Only with `images=true` }
+    IdentityRef:
+      type: object
+      description: Compact identity; `label` is the lastname of a person
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        label: { type: string }
+        firstname: { type: [string, "null"] }
+        abbreviation: { type: [string, "null"] }
+    PO:
+      type: object
+      properties:
+        id: { type: string, example: inf_mi5 }
+        version: { type: integer }
+        program: { type: string, description: Study program ID }
+        dateFrom: { type: string, format: date }
+        dateTo: { type: [string, "null"], format: date }
+        ectsFactor: { type: integer, description: Hours per ECTS }
+    Degree:
+      type: object
+      properties:
+        id: { type: string }
+        deLabel: { type: string }
+        deDesc: { type: string }
+        enLabel: { type: string }
+        enDesc: { type: string }
+    Specialization:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        abbreviation: { type: string }
+        po: { type: string }
+    StudyProgramView:
+      type: object
+      properties:
+        id: { type: string }
+        deLabel: { type: string }
+        enLabel: { type: string }
+        abbreviation: { type: string }
+        po: { type: object, properties: { id: { type: string }, version: { type: integer } } }
+        degree: { $ref: "#/components/schemas/Degree" }
+        specialization: { oneOf: [{ $ref: "#/components/schemas/IDLabel" }, { type: "null" }] }
+    Room:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        abbrev: { type: string }
+        type: { type: string }
+        capacity: { type: integer }
+        examCapacityOpt: { type: [integer, "null"] }
+        examCapacityMax: { type: [integer, "null"] }
+        seating: { type: [string, "null"] }
+        pcs: { type: [integer, "null"] }
+        equipment: { type: array, items: { type: string } }
+    CoreDataEntry:
+      description: |
+        Entry of the core data entity in the path. `locations`, `languages`, `status`, `moduletypes` and `seasons`
+        use `IDLabel`; `assessmentmethods` additionally `source` (`rpo`, `unknown`); `studyprograms` uses
+        `{ id, deLabel, enLabel, abbreviation, degree, programDirectors, examDirectors }`;
+        `teachingunits` uses `{ id, label, abbrev, faculty }`.
+      oneOf:
+        - $ref: "#/components/schemas/IDLabel"
+        - $ref: "#/components/schemas/Identity"
+        - $ref: "#/components/schemas/PO"
+        - $ref: "#/components/schemas/Degree"
+        - $ref: "#/components/schemas/Specialization"
+        - $ref: "#/components/schemas/Room"
+        - type: object
+    UserInfo:
+      type: object
+      properties:
+        person: { $ref: "#/components/schemas/Identity" }
+        hasDirectorPrivileges: { type: boolean }
+        hasModuleReviewPrivileges: { type: boolean }
+        hasModulesToEdit: { type: boolean }
+        rejectedReviews: { type: integer }
+        reviewsToApprove: { type: integer }
+        fastForwardApprovalPOs: { type: [array, "null"], items: { type: string } }
+        hasExtendedModuleEditPermissions: { type: boolean }
+        hasSchedulePlanningPrivileges: { type: boolean }
+        hasScheduleBookingPrivileges: { type: boolean }
+        hasExamPlanningPrivileges: { type: boolean }
+        hasSchedulePlanningViewPrivileges: { type: boolean }
+        hasExamPlanningViewPrivileges: { type: boolean }
+        hasCoreDataEditPrivileges: { type: boolean }
+    PermissionTypeId:
+      type: string
+      enum: [module, approval-fast-forward, admin, artifacts-preview, artifacts-create, schedule-planning, schedule-booking, exam-planning]
+    PermissionType:
+      type: object
+      properties:
+        id: { $ref: "#/components/schemas/PermissionTypeId" }
+        label: { type: string }
+    Permission:
+      type: object
+      properties:
+        id: { type: integer }
+        person:
+          type: object
+          properties: { id: { type: string }, firstname: { type: string }, lastname: { type: string } }
+        permType: { $ref: "#/components/schemas/PermissionType" }
+        context: { type: [array, "null"], items: { type: string }, description: "PO IDs, `null` for all" }
+
+    # Modules
+    Module:
+      type: object
+      description: A module as stored in git. Field semantics are described in module-yaml-spec.md.
+      required: [metadata, deContent, enContent]
+      properties:
+        id: { type: string, format: uuid }
+        metadata: { $ref: "#/components/schemas/Metadata" }
+        deContent: { $ref: "#/components/schemas/ModuleContent" }
+        enContent: { $ref: "#/components/schemas/ModuleContent" }
+    Metadata:
+      type: object
+      required: [title, abbrev, moduleType, ects, language, duration, season, workload, status, location, moduleManagement, lecturers, assessmentMethods, prerequisites, po]
+      properties:
+        title: { type: string }
+        abbrev: { type: string }
+        moduleType: { type: string, description: "`/moduleTypes` ID" }
+        ects: { type: number }
+        language: { type: string, description: "`/languages` ID" }
+        duration: { type: integer, description: Semesters }
+        season: { type: string, description: "`/seasons` ID" }
+        workload:
+          type: object
+          description: Hours
+          properties:
+            lecture: { type: integer }
+            seminar: { type: integer }
+            practical: { type: integer }
+            exercise: { type: integer }
+            projectSupervision: { type: integer }
+            projectWork: { type: integer }
+        status: { type: string, description: "`/status` ID" }
+        location: { type: string, description: "`/locations` ID" }
+        participants:
+          type: [object, "null"]
+          properties: { min: { type: integer }, max: { type: integer } }
+        moduleRelation:
+          type: [object, "null"]
+          description: Set on parent modules only
+          properties:
+            kind: { type: string, const: parent }
+            children: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+        moduleManagement: { type: array, items: { type: string }, minItems: 1, description: Identity IDs }
+        lecturers: { type: array, items: { type: string }, minItems: 1, description: Identity IDs }
+        assessmentMethods:
+          type: object
+          properties:
+            mandatory:
+              type: array
+              description: Combined with AND
+              items:
+                type: object
+                properties:
+                  method: { type: string, description: "`/assessmentMethods` ID" }
+                  percentage: { type: [number, "null"] }
+                  precondition: { type: array, items: { type: string }, deprecated: true }
+        examiner:
+          type: object
+          description: Identity IDs, `nn` if unknown. Optional on input.
+          properties: { first: { type: string }, second: { type: string } }
+        examPhases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" }, description: Defaults to `none` on input }
+        prerequisites:
+          type: object
+          properties:
+            recommended: { $ref: "#/components/schemas/Prerequisite" }
+            required: { $ref: "#/components/schemas/Prerequisite" }
+        po:
+          type: object
+          properties:
+            mandatory:
+              type: array
+              items:
+                type: object
+                properties:
+                  po: { type: string }
+                  specialization: { type: [string, "null"] }
+                  recommendedSemester: { type: array, items: { type: integer } }
+                  recommendedSemesterPartTime: { type: [integer, "null"] }
+            optional:
+              type: array
+              items:
+                type: object
+                properties:
+                  po: { type: string }
+                  specialization: { type: [string, "null"] }
+                  instanceOf: { type: string, format: uuid, description: Generic module }
+                  partOfCatalog: { type: boolean }
+                  recommendedSemester: { type: array, items: { type: integer } }
+        attendanceRequirement:
+          type: [object, "null"]
+          properties: { min: { type: string }, reason: { type: string }, absence: { type: string } }
+        assessmentPrerequisite:
+          type: [object, "null"]
+          properties: { modules: { type: string }, reason: { type: string } }
+    Prerequisite:
+      type: [object, "null"]
+      properties:
+        text: { type: string }
+        modules: { type: array, items: { type: string, format: uuid } }
+    ModuleContent:
+      type: object
+      description: Markdown
+      properties:
+        learningOutcome: { type: string }
+        content: { type: string }
+        teachingAndLearningMethods: { type: string }
+        recommendedReading: { type: string }
+        particularities: { type: string }
+    ModuleWithCompanion:
+      type: object
+      description: Module plus one key per PO (e.g. `inf_mi5`) holding the PO-specific companion content with its `filename`
+      properties:
+        module: { $ref: "#/components/schemas/Module" }
+      additionalProperties: { type: object }
+    ModuleCore:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        abbreviation: { type: string }
+        ects: { type: number }
+        isLive: { type: boolean, description: "`false` for newly created modules not yet published" }
+        moduleManagement:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              kind: { type: string }
+              lastname: { type: string, description: Title of groups }
+              firstname: { type: [string, "null"] }
+    ModuleView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        abbrev: { type: string }
+        ects: { type: number }
+        status: { type: string }
+        moduleManagement:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              abbreviation: { type: string }
+              kind: { type: string }
+              title: { type: string }
+              firstname: { type: string }
+              lastname: { type: string }
+        studyProgram:
+          type: array
+          items:
+            type: object
+            properties:
+              studyProgram: { $ref: "#/components/schemas/StudyProgramView" }
+              mandatory: { type: boolean }
+              recommendedSemester: { type: array, items: { type: integer } }
+    ModuleDetails:
+      type: object
+      description: Module with resolved core data, identities and PO relations, for display
+      properties:
+        id: { type: string, format: uuid }
+        lastModified: { type: string, format: date-time }
+        title: { type: string }
+        abbreviation: { type: string }
+        moduleType: { type: object }
+        ects: { type: number }
+        language: { type: object }
+        duration: { type: integer }
+        season: { type: string }
+        workload: { type: object }
+        status: { type: object }
+        location: { type: string }
+        firstExaminer: { type: object }
+        secondExaminer: { type: object }
+        examPhases: { type: array, items: { type: string } }
+        participants: { type: [object, "null"] }
+        recommendedPrerequisites: { type: [object, "null"] }
+        requiredPrerequisites: { type: [object, "null"] }
+        deContent: { type: object }
+        enContent: { type: object }
+        moduleManagement: { type: array, items: { type: object } }
+        lecturer: { type: array, items: { type: object } }
+        assessments: { type: array, items: { type: object } }
+        poMandatory: { type: array, items: { type: object } }
+        poOptional: { type: array, items: { type: object } }
+        moduleRelation: { type: [object, "null"] }
+        attendanceRequirement: { type: [object, "null"] }
+        assessmentPrerequisite: { type: [object, "null"] }
+    ModuleRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        abbrev: { type: string }
+        ects: { type: number }
+        status: { type: string }
+    ModuleDraftState:
+      allOf: [{ $ref: "#/components/schemas/IDLabel" }]
+      properties:
+        id:
+          type: string
+          enum: [published, valid_for_review, valid_for_publication, waiting_for_changes, waiting_for_review, waiting_for_publication, unknown]
+    ModuleKey:
+      type: object
+      properties: { id: { type: string }, label: { type: string }, desc: { type: string } }
+    UserModule:
+      type: object
+      properties:
+        isModuleManager: { type: boolean }
+        isNewModule: { type: boolean }
+        module:
+          type: object
+          properties: { id: { type: string, format: uuid }, title: { type: string }, abbreviation: { type: string } }
+        ects: { type: number }
+        status: { type: string }
+        mandatoryPOs: { type: [array, "null"], items: { type: string } }
+        optionalPOs: { type: [array, "null"], items: { type: string } }
+        moduleDraftState: { $ref: "#/components/schemas/ModuleDraftState" }
+        moduleDraft:
+          type: [object, "null"]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string }
+            abbreviation: { type: string }
+            modifiedKeys: { type: array, items: { type: string } }
+            keysToBeReviewed: { type: array, items: { type: string } }
+    UniversityRole:
+      allOf: [{ $ref: "#/components/schemas/IDLabel" }]
+      properties: { id: { type: string, enum: [sgl, pav] } }
+    ReviewerApproval:
+      type: object
+      properties:
+        reviewId: { type: string, format: uuid }
+        moduleId: { type: string, format: uuid }
+        moduleTitle: { type: string }
+        moduleAbbrev: { type: string }
+        author: { $ref: "#/components/schemas/Identity" }
+        role: { $ref: "#/components/schemas/UniversityRole" }
+        status:
+          allOf: [{ $ref: "#/components/schemas/IDLabel" }]
+          description: "`waiting_for_changes` or `waiting_for_review` with `approved`/`needed` counts"
+          properties: { approved: { type: integer }, needed: { type: integer } }
+        studyProgram: { $ref: "#/components/schemas/IDLabel" }
+        degree: { $ref: "#/components/schemas/Degree" }
+        canReview: { type: boolean }
+    ModuleReview:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        moduleDraft: { type: string, format: uuid }
+        role: { $ref: "#/components/schemas/UniversityRole" }
+        status:
+          allOf: [{ $ref: "#/components/schemas/IDLabel" }]
+          properties: { id: { type: string, enum: [approved, rejected, pending] } }
+        studyProgram: { $ref: "#/components/schemas/IDLabel" }
+        comment: { type: [string, "null"] }
+        respondedBy: { oneOf: [{ $ref: "#/components/schemas/Identity" }, { type: "null" }] }
+        respondedAt: { type: [string, "null"], format: date-time }
+
+    # Artifacts
+    PublishedDocument:
+      type: object
+      properties:
+        studyProgram: { $ref: "#/components/schemas/StudyProgramView" }
+        semester: { $ref: "#/components/schemas/Semester" }
+        date: { type: string, format: date }
+        url: { type: string, description: Path of the PDF download }
+    ModuleCatalogConfig:
+      type: object
+      required: [studyPlan]
+      properties:
+        moduleSelection:
+          type: object
+          properties:
+            excludedModuleIds: { type: array, items: { type: string, format: uuid } }
+            excludedElectiveOptions:
+              type: array
+              items:
+                type: object
+                properties:
+                  genericModuleId: { type: string, format: uuid }
+                  optionModuleId: { type: string, format: uuid }
+        studyPlan:
+          type: [object, "null"]
+          description: "`null` omits the study plan"
+          properties:
+            sections:
+              type: array
+              items:
+                type: object
+                properties: { lastSemester: { type: integer }, headline: { type: string } }
+            semesterSelections:
+              type: array
+              items:
+                type: object
+                properties: { moduleId: { type: string, format: uuid }, selectedSemester: { type: integer } }
+            genericModuleOccurrences: { type: array, items: { $ref: "#/components/schemas/GenericModuleOccurrence" } }
+            partTimeGenericModuleOccurrences: { type: array, items: { $ref: "#/components/schemas/GenericModuleOccurrence" } }
+            partTimeModuleDistributions:
+              type: array
+              items:
+                type: object
+                properties:
+                  moduleId: { type: string, format: uuid }
+                  semesters: { type: array, items: { type: integer } }
+    GenericModuleOccurrence:
+      type: object
+      properties:
+        moduleId: { type: string, format: uuid }
+        semester: { type: integer }
+        count: { type: integer }
+    ModuleCatalogConfigOptions:
+      type: object
+      properties:
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              abbrev: { type: string }
+              ects: { type: number }
+              moduleType: { type: string }
+              recommendedSemesters: { type: array, items: { type: integer } }
+              recommendedSemestersPartTime: { type: array, items: { type: integer } }
+              mandatory: { type: boolean }
+              optional: { type: boolean }
+              specializations: { type: array, items: { type: string } }
+              defaultIncluded: { type: boolean }
+        genericElectiveGroups:
+          type: array
+          items:
+            type: object
+            properties:
+              genericModuleId: { type: string, format: uuid }
+              title: { type: string }
+              abbrev: { type: string }
+              optionCandidates:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    moduleId: { type: string, format: uuid }
+                    title: { type: string }
+                    abbrev: { type: string }
+                    ects: { type: number }
+        specializations:
+          type: array
+          items:
+            type: object
+            properties: { id: { type: string }, label: { type: string } }
+    ExamList:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        studyProgram: { $ref: "#/components/schemas/StudyProgramView" }
+        semester: { $ref: "#/components/schemas/Semester" }
+        date: { type: string, format: date }
+        url: { type: string, description: Path of the PDF download }
+    ExamListConfig:
+      type: object
+      required: [semester, examPhases, excludeGenericModules, excludedModuleIds, excludedExams, registrationPeriods, registrationOverrides]
+      properties:
+        semester: { $ref: "#/components/schemas/SemesterId" }
+        date: { type: [string, "null"], format: date }
+        examPhases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" } }
+        excludeGenericModules: { type: boolean }
+        excludedModuleIds: { type: array, items: { type: string, format: uuid } }
+        excludedExams:
+          type: array
+          items:
+            type: object
+            properties: { module: { type: string, format: uuid }, exam: { type: string, format: uuid } }
+        registrationPeriods:
+          type: object
+          description: Registration period per exam phase
+          additionalProperties: { $ref: "#/components/schemas/DateRange" }
+        registrationOverrides:
+          type: array
+          items:
+            type: object
+            properties:
+              module: { type: string, format: uuid }
+              exam: { type: string, format: uuid }
+              phase: { $ref: "#/components/schemas/ExamPhase" }
+              start: { type: [string, "null"], format: date }
+              end: { type: [string, "null"], format: date }
+    DateRange:
+      type: object
+      properties:
+        start: { type: [string, "null"], format: date }
+        end: { type: [string, "null"], format: date }
+    ExamListPO:
+      type: object
+      properties:
+        po: { type: string }
+        specialization: { type: [string, "null"] }
+        recommendedSemester: { type: array, items: { type: integer } }
+        mandatory: { type: boolean }
+        instanceOf: { type: [string, "null"], format: uuid }
+    ExamListModuleOption:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        abbrev: { type: string }
+        isGeneric: { type: boolean }
+        mandatory: { type: boolean }
+        semester: { type: integer, description: Smallest recommended semester }
+        po: { type: array, items: { $ref: "#/components/schemas/ExamListPO" } }
+        assessmentMethods:
+          type: array
+          items:
+            type: object
+            properties: { method: { type: string }, percentage: { type: [number, "null"] } }
+        firstExaminer: { type: string }
+        secondExaminer: { type: string }
+        examPhases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" } }
+        exams:
+          type: array
+          items:
+            type: object
+            properties: { id: { type: string, format: uuid }, name: { type: string } }
+    ExamListEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        examList: { type: string, format: uuid }
+        module: { type: string, format: uuid }
+        moduleTitle: { type: string }
+        moduleAbbrev: { type: string }
+        mandatory: { type: boolean }
+        po: { type: array, items: { $ref: "#/components/schemas/ExamListPO" } }
+        assessmentMethods: { type: array, items: { type: string } }
+        firstExaminer: { type: string }
+        secondExaminer: { type: string }
+        examPhases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" } }
+        exams:
+          type: array
+          items:
+            type: object
+            properties:
+              exam: { type: string, format: uuid }
+              name: { type: string }
+              registrationPeriods:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties: { start: { type: string, format: date }, end: { type: string, format: date } }
+
+    # Schedule
+    CoursePhase: { type: string, enum: [first_half, second_half, full] }
+    CourseType: { type: string, enum: [lecture, lab, exercise, seminar, tutorial] }
+    CourseInput:
+      type: object
+      required: [name, abbrev, phase, modules]
+      properties:
+        name: { type: string, description: "Non-empty, single line" }
+        abbrev: { type: string, description: "Non-empty, single line" }
+        phase: { $ref: "#/components/schemas/CoursePhase" }
+        modules: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+    Course:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        abbrev: { type: string }
+        phase: { $ref: "#/components/schemas/CoursePhase" }
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              abbrev: { type: string }
+              ects: { type: number }
+              status: { type: string }
+              moduleManagement:
+                type: array
+                items: { type: object, properties: { id: { type: string }, label: { type: string } } }
+    POAssignment:
+      type: object
+      properties:
+        po: { type: string }
+        specialization: { type: [string, "null"] }
+        recommendedSemester: { type: array, items: { type: integer } }
+        mandatory: { type: boolean }
+    RoomRef:
+      type: object
+      properties: { id: { type: string, format: uuid }, abbrev: { type: string } }
+    LecturerRef:
+      type: object
+      description: "`label` is the lastname of a person, otherwise the title"
+      properties: { id: { type: string }, label: { type: string }, abbreviation: { type: string } }
+    ScheduleEntryInput:
+      type: object
+      required: [seriesId, course, courseType, rooms, lecturer, start, end, po]
+      properties:
+        seriesId: { type: string, format: uuid }
+        course: { type: string, format: uuid }
+        courseType: { $ref: "#/components/schemas/CourseType" }
+        rooms: { type: array, items: { type: string, format: uuid } }
+        lecturer: { type: array, items: { type: string } }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        po: { type: array, items: { $ref: "#/components/schemas/POAssignment" } }
+    ScheduleEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        seriesId: { type: string, format: uuid }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        courseType: { $ref: "#/components/schemas/CourseType" }
+        rooms: { type: array, items: { $ref: "#/components/schemas/RoomRef" } }
+        lecturer: { type: array, items: { $ref: "#/components/schemas/LecturerRef" } }
+        course: { type: string, format: uuid }
+        courseName: { type: string }
+        courseAbbrev: { type: string }
+        po: { type: array, items: { $ref: "#/components/schemas/POAssignment" } }
+    BookingKind: { type: string, enum: [teaching, campus, faculty] }
+    BookingInput:
+      type: object
+      description: "`start` and `end` on the same day. `teaching` bookings require a non-empty `po`."
+      required: [kind, seriesId, title, rooms, lecturer, start, end]
+      properties:
+        kind: { $ref: "#/components/schemas/BookingKind" }
+        seriesId: { type: string, format: uuid }
+        title: { type: string }
+        note: { type: [string, "null"] }
+        rooms: { type: array, items: { type: string, format: uuid } }
+        lecturer: { type: array, items: { type: string } }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        course: { type: [string, "null"], format: uuid }
+        courseType: { oneOf: [{ $ref: "#/components/schemas/CourseType" }, { type: "null" }] }
+        po: { type: [array, "null"], items: { $ref: "#/components/schemas/POAssignment" } }
+    Booking:
+      type: object
+      description: "`teaching` bookings additionally have `courseType`, `course`, `courseName`, `courseAbbrev` and `po`"
+      properties:
+        id: { type: string, format: uuid }
+        seriesId: { type: string, format: uuid }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        kind: { $ref: "#/components/schemas/BookingKind" }
+        title: { type: string }
+        note: { type: [string, "null"] }
+        createdBy: { type: object, properties: { id: { type: string }, label: { type: string } } }
+        updatedAt: { type: string, format: date-time }
+        rooms: { type: array, items: { $ref: "#/components/schemas/RoomRef" } }
+        lecturer: { type: array, items: { $ref: "#/components/schemas/LecturerRef" } }
+        courseType: { $ref: "#/components/schemas/CourseType" }
+        course: { type: [string, "null"], format: uuid }
+        courseName: { type: [string, "null"] }
+        courseAbbrev: { type: [string, "null"] }
+        po: { type: array, items: { $ref: "#/components/schemas/POAssignment" } }
+    PlanDraft:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [schedule, exam] }
+        semester: { $ref: "#/components/schemas/SemesterId" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: [string, "null"], format: date-time }
+
+    # Exams
+    Exam:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        assessmentMethods: { type: array, items: { type: string } }
+        modules:
+          type: array
+          items:
+            allOf: [{ $ref: "#/components/schemas/ModuleRef" }]
+            properties: { firstExaminer: { $ref: "#/components/schemas/IdentityRef" } }
+    ExamPoolConfig:
+      type: object
+      required: [semester]
+      properties:
+        semester: { $ref: "#/components/schemas/SemesterId" }
+        phases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" }, description: Empty matches all }
+        assessmentMethods: { type: array, items: { type: string }, description: Empty matches all }
+        availableInvigilators: { type: array, items: { type: string } }
+    ExamEntryModule:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        abbrev: { type: string }
+        ects: { type: number }
+        firstExaminer: { $ref: "#/components/schemas/IdentityRef" }
+    ExamEntryRoom:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        abbrev: { type: string }
+        invigilators: { type: array, items: { type: string } }
+        partitionBy: { type: [string, "null"] }
+        partitionValue: { type: [string, "null"] }
+    ExamEntry:
+      type: object
+      description: Published exam appointment
+      properties:
+        id: { type: string, format: uuid }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        examName: { type: string }
+        assessmentMethod: { type: string }
+        modules: { type: array, items: { $ref: "#/components/schemas/ExamEntryModule" } }
+        po: { type: array, items: { $ref: "#/components/schemas/POAssignment" } }
+        rooms: { type: array, items: { $ref: "#/components/schemas/ExamEntryRoom" } }
+        teachingUnits: { type: array, items: { type: string, format: uuid } }
+    ExamEntryDraft:
+      type: object
+      description: Exam appointment of a plan draft with planning figures
+      properties:
+        id: { type: string, format: uuid }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        examName: { type: string }
+        assessmentMethod: { type: string }
+        exam: { type: string, format: uuid }
+        phase: { $ref: "#/components/schemas/ExamPhase" }
+        expectedParticipants: { type: [integer, "null"] }
+        modules:
+          type: array
+          items:
+            allOf: [{ $ref: "#/components/schemas/ExamEntryModule" }]
+            properties: { assessmentMethods: { type: array, items: { type: string } } }
+        po: { type: array, items: { $ref: "#/components/schemas/POAssignment" } }
+        rooms:
+          type: array
+          items:
+            allOf: [{ $ref: "#/components/schemas/ExamEntryRoom" }]
+            properties:
+              examCapacityOpt: { type: [integer, "null"] }
+              examCapacityMax: { type: [integer, "null"] }
+              allocatedSeats: { type: [integer, "null"] }
+              requiredInvigilators: { type: [integer, "null"] }
