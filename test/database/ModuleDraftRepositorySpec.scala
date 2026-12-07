@@ -8,8 +8,6 @@ import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
-import com.typesafe.config.Config
-import com.typesafe.config.ConfigFactory
 import database.repo.ModuleDraftRepository
 import database.MyPostgresProfile.api.*
 import git.*
@@ -21,11 +19,8 @@ import org.postgresql.util.PSQLException
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.BeforeAndAfterAll
-import play.api.db.slick.DatabaseConfigProvider
 import play.api.libs.json.Json
 import service.pipeline.Print
-import slick.basic.BasicProfile
-import slick.basic.DatabaseConfig
 
 /** Integration tests of [[ModuleDraftRepository.updateDraft]] on committed rows, which each test deletes again. */
 final class ModuleDraftRepositorySpec extends AnyFunSuite with Matchers with BeforeAndAfterAll {
@@ -36,7 +31,7 @@ final class ModuleDraftRepositorySpec extends AnyFunSuite with Matchers with Bef
   private val mergeRequest = MergeRequestId(1)
   private val commit       = CommitId("b" * 40)
 
-  private lazy val repository = ModuleDraftRepository(databaseConfigProvider, summon)
+  private lazy val repository = ModuleDraftRepository(TestDb.databaseConfigProvider, summon)
 
   override def beforeAll(): Unit = TestDb.start()
 
@@ -139,16 +134,4 @@ final class ModuleDraftRepositorySpec extends AnyFunSuite with Matchers with Bef
   }
 
   private def await[A](future: Future[A]): A = Await.result(future, 30.seconds)
-
-  private lazy val databaseConfigProvider = new DatabaseConfigProvider {
-    override def get[P <: BasicProfile]: DatabaseConfig[P] = databaseConfig.asInstanceOf[DatabaseConfig[P]]
-  }
-
-  private lazy val databaseConfig = new DatabaseConfig[MyPostgresProfile.type] {
-    override val profile: MyPostgresProfile.type = MyPostgresProfile
-    override val db: profile.backend.Database    = TestDb.db
-    override val config: Config                  = ConfigFactory.empty()
-    override val profileName: String             = MyPostgresProfile.getClass.getName.stripSuffix("$")
-    override val profileIsObject: Boolean        = true
-  }
 }

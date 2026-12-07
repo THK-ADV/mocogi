@@ -1,17 +1,15 @@
-package models.schedule
+package models
 
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
-import models.core.ExamPhases.ExamPhase
 import play.api.libs.functional.syntax.*
 import play.api.libs.json.*
 
-/** Creates an exam appointment of any exam in an exam phase. Module and examiner data are resolved from the exam. */
+/** Creates an exam appointment of any exam in its plan's phase. Module and examiner data are resolved from the exam. */
 case class ExamEntryCreate(
     exam: UUID,
-    phase: String,
     assessmentMethod: String,
     start: Instant,
     end: Instant,
@@ -42,14 +40,6 @@ case class ExamRoomAllocation(
 
 object ExamEntryCreate {
   given Reads[ExamEntryCreate] = Json.reads
-
-  private val phases = ExamPhase.all.toList.map(_.id).toSet - ExamPhase.none.id
-
-  /** Throws an `IllegalArgumentException` for an invalid appointment or an unknown phase. */
-  def validate(c: ExamEntryCreate): Unit = {
-    require(phases(c.phase), s"unknown exam phase ${c.phase}")
-    ExamEntryUpdate.validate(c.start, c.end, c.expectedParticipants)
-  }
 }
 
 object ExamEntryUpdate {
@@ -78,12 +68,11 @@ object ExamRoomAllocation {
 }
 
 /**
- * Selection of the planning pool of a `semester`: offers in one of `phases` with one of `assessmentMethods`, where an
+ * Selection of the planning pool of an exam plan: offers in one of `phases` with one of `assessmentMethods`, where an
  * empty list matches any. `availableInvigilators` are the person ids automatic invigilator assignment chooses from and
  * do not affect the pool. Lists are read as sorted sets and default to empty.
  */
 case class ExamPoolConfig(
-    semester: String,
     phases: List[String] = Nil,
     assessmentMethods: List[String] = Nil,
     availableInvigilators: List[String] = Nil
@@ -104,16 +93,20 @@ object ExamPoolConfig {
 
   given OWrites[ExamPoolConfig] = Json.writes
 
-  /** Configuration of a plan without a stored one: written exams of all phases. */
-  def default(semester: String) =
-    ExamPoolConfig(semester, Nil, List("e-exam", "written-exam", "written-exam-answer-choice-method"))
+  /** Configuration of a plan without a stored one: written exams of the plan's phase. */
+  def default(phase: String) =
+    ExamPoolConfig(List(phase), List("e-exam", "written-exam", "written-exam-answer-choice-method"))
 
-  private val phases = ExamPhase.all.toList.map(_.id).toSet - ExamPhase.none.id
+  private val numbered = "(wise|sose)_\\d".r
 
-  /** Throws an `IllegalArgumentException` for an invalid semester or unknown phases. */
+  /** Whether `a` is a numbered phase like `wise_1`, which excludes the other numbered ones and the other semester's. */
+  private def excludes(a: String, b: String) =
+    numbered.matches(a) && (numbered.matches(b) || b.contains(if a.startsWith("wise") then "sose" else "wise"))
+
+  /** Throws an `IllegalArgumentException` for unknown phases or phases excluding each other. */
   def validate(c: ExamPoolConfig): Unit = {
-    require(c.semester.matches("(sose|wise)_\\d{4}"), s"invalid semester ${c.semester}")
-    val unknown = c.phases.filterNot(phases)
+    val unknown = c.phases.filterNot(ExamPlan.offerPhases)
     require(unknown.isEmpty, s"unknown exam phases: ${unknown.mkString(", ")}")
+    for a <- c.phases; b <- c.phases if a != b do require(!excludes(a, b), s"exam phases $a and $b exclude each other")
   }
 }

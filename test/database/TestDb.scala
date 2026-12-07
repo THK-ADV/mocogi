@@ -4,8 +4,13 @@ import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.util.Using
 
+import com.typesafe.config.Config
+import com.typesafe.config.ConfigFactory
 import com.zaxxer.hikari.HikariDataSource
 import database.MyPostgresProfile.api.*
+import play.api.db.slick.DatabaseConfigProvider
+import slick.basic.BasicProfile
+import slick.basic.DatabaseConfig
 import slick.util.AsyncExecutor
 
 /**
@@ -48,6 +53,19 @@ object TestDb {
       AsyncExecutor.default(),
       keepAliveConnection = false
     )
+  }
+
+  /** Provides [[db]] to repositories. */
+  lazy val databaseConfigProvider: DatabaseConfigProvider = new DatabaseConfigProvider {
+    private val databaseConfig = new DatabaseConfig[MyPostgresProfile.type] {
+      override val profile: MyPostgresProfile.type = MyPostgresProfile
+      override val db: profile.backend.Database    = TestDb.db
+      override val config: Config                  = ConfigFactory.empty()
+      override val profileName: String             = MyPostgresProfile.getClass.getName.stripSuffix("$")
+      override val profileIsObject: Boolean        = true
+    }
+
+    override def get[P <: BasicProfile]: DatabaseConfig[P] = databaseConfig.asInstanceOf[DatabaseConfig[P]]
   }
 
   /** Verifies connectivity once per JVM. */

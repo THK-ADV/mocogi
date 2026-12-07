@@ -346,10 +346,14 @@ For example, `study_program.ing_gme5.ing_gme5_es` consists of:
 
 | YAML value | Meaning |
 | --- | --- |
-| `exam_phase.wise_1` | Winter Semester Period 1 (Jan.–Apr.) |
-| `exam_phase.sose_1` | Summer Semester Period 1 (Jul.) |
-| `exam_phase.sose_2` | Summer Semester Period 2 (Sep.–Oct.) |
-| `exam_phase.off_wise` | Outside the Winter Semester |
-| `exam_phase.off_sose` | Outside the Summer Semester |
-| `exam_phase.off_schedule` | Outside the Exam Weeks |
+| `exam_phase.wise_1` | Winter Semester Period 1 (Nov.) |
+| `exam_phase.wise_2` | Winter Semester Period 2 (Feb.) |
+| `exam_phase.sose_1` | Summer Semester Period 1 (May) |
+| `exam_phase.sose_2` | Summer Semester Period 2 (Jul.) |
+| `exam_phase.sose_3` | Summer Semester Period 3 (Sep.) |
+| `exam_phase.lecture_free` | Lecture-Free Period |
+| `exam_phase.in_course` | During the Course |
+| `exam_phase.off_wise` | Outside the Winter Semester (deprecated) |
+| `exam_phase.off_sose` | Outside the Summer Semester (deprecated) |
+| `exam_phase.off_schedule` | Outside the Exam Weeks (deprecated) |
 | `exam_phase.none` | To be announced (TBA) |

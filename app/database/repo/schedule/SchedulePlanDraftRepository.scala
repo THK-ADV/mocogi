@@ -27,7 +27,6 @@ final class SchedulePlanDraftRepository @Inject() (
     implicit val ctx: ExecutionContext
 ) extends HasDatabaseConfigProvider[JdbcProfile] {
   import database.table.given_BaseColumnType_CourseType
-  import database.table.given_BaseColumnType_PlanDraftKind
   import database.table.scheduleEntrySeriesIdColumnType
   import database.MyPostgresProfile.MyAPI.playJsonTypeMapper
   import database.MyPostgresProfile.MyAPI.setUUIDArray
@@ -44,14 +43,14 @@ final class SchedulePlanDraftRepository @Inject() (
       planDrafts.filter { d =>
         def semesterMatch: Rep[Boolean] = semester.map(s => d.semester === s).getOrElse(true)
         def activeMatch: Rep[Boolean]   = if activeOnly then d.publishedAt.isEmpty else true
-        d.kind === PlanDraftKind.Schedule && semesterMatch && activeMatch
+        semesterMatch && activeMatch
       }.result
     )
 
   def get(id: UUID): Future[Option[(PlanDraft, Semester)]] =
     db.run(
       planDrafts
-        .filter(d => d.id === id && d.kind === PlanDraftKind.Schedule)
+        .filter(_.id === id)
         .result
         .headOption
         .map(_.map(d => (d, Semester.apply(d.semester))))
@@ -60,7 +59,7 @@ final class SchedulePlanDraftRepository @Inject() (
   def create(p: PlanDraftProtocol): Future[Unit] = {
     def createDraft(semester: String) = {
       val now = LocalDateTime.now()
-      PlanDraft(UUID.randomUUID(), PlanDraftKind.Schedule, semester, now, now, None)
+      PlanDraft(UUID.randomUUID(), semester, now, now, None)
     }
 
     val semesterId =
@@ -68,7 +67,7 @@ final class SchedulePlanDraftRepository @Inject() (
       catch case NonFatal(_) => throw new IllegalArgumentException(s"invalid semester: ${p.semester}")
 
     val query = for {
-      exists <- planDrafts.filter(a => a.kind === PlanDraftKind.Schedule && a.semester === semesterId).exists.result
+      exists <- planDrafts.filter(_.semester === semesterId).exists.result
       _      <-
         if exists then DBIO.failed(new IllegalArgumentException("schedule plan already exists for semester"))
         else DBIO.unit
@@ -81,7 +80,7 @@ final class SchedulePlanDraftRepository @Inject() (
   def deleteActive(id: UUID): Future[Boolean] =
     db.run(
       planDrafts
-        .filter(d => d.id === id && d.kind === PlanDraftKind.Schedule && d.publishedAt.isEmpty)
+        .filter(d => d.id === id && d.publishedAt.isEmpty)
         .delete
         .map(_ == 1)
     )
@@ -298,15 +297,16 @@ final class SchedulePlanDraftRepository @Inject() (
   }
 
   /**
-   * Ensures that the plan draft is a schedule draft.
+   * Ensures that the plan draft exists.
    */
   private def ensureScheduleDraft(planDraft: UUID): DBIO[Unit] =
-    planDrafts.filter(_.id === planDraft).result.headOption.flatMap {
-      case Some(draft) if draft.kind != PlanDraftKind.Schedule =>
-        DBIO.failed(new IllegalArgumentException("plan draft is not a schedule draft"))
-      case Some(_) => DBIO.unit
-      case None    => DBIO.failed(new IllegalArgumentException("plan draft not found"))
-    }
+    planDrafts
+      .filter(_.id === planDraft)
+      .exists
+      .result
+      .flatMap(exists =>
+        if exists then DBIO.unit else DBIO.failed(new IllegalArgumentException("plan draft not found"))
+      )
 
   /**
    * Ensures that the plan draft is an active schedule draft.
@@ -315,8 +315,6 @@ final class SchedulePlanDraftRepository @Inject() (
 
   private def getActiveScheduleDraft(planDraft: UUID): DBIO[PlanDraft] =
     planDrafts.filter(_.id === planDraft).forUpdate.result.headOption.flatMap {
-      case Some(draft) if draft.kind != PlanDraftKind.Schedule =>
-        DBIO.failed(new IllegalArgumentException("plan draft is not a schedule draft"))
       case Some(draft) if draft.publishedAt.nonEmpty =>
         DBIO.failed(new IllegalArgumentException("plan draft is already published"))
       case Some(draft) =>

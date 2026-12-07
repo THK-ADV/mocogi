@@ -1,11 +1,10 @@
-package database.repo.schedule
+package database.repo.core
 
 import javax.inject.Inject
 import javax.inject.Singleton
 
-import database.repo.core.TableCrudRepository
-import database.table.schedule.RoomTable
-import models.schedule.Room
+import database.table.core.RoomTable
+import models.core.Room
 import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
 import slick.jdbc.JdbcProfile

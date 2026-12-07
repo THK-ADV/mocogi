@@ -1,4 +1,4 @@
-package models.schedule
+package models.core
 
 import java.util.UUID
 

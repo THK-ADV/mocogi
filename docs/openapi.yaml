@@ -213,7 +213,7 @@ paths:
   /examPhases:
     get:
       tags: [Core data]
-      summary: Exam phases, labeled in the request language
+      summary: Exam phases, labeled in German
       responses:
         "200":
           description: Exam phases
@@ -227,6 +227,7 @@ paths:
                     id: { $ref: "#/components/schemas/ExamPhase" }
                     label: { type: string }
                     abbrev: { type: string }
+                    deprecated: { type: boolean, description: "Carried by existing data, but not offered for new selections" }
   /rooms:
     get:
       tags: [Core data]
@@ -1567,6 +1568,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Exam" } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: A source is referenced by an appointment or published appointment of a closed exam plan, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /exams/{id}:
     parameters: [{ $ref: "#/components/parameters/Id" }]
     put:
@@ -1593,62 +1595,87 @@ paths:
   /examPlans:
     get:
       tags: [Exam planning]
-      summary: Exam plan drafts (requires exam planning view rights)
+      summary: Exam plans, one per semester and exam phase (requires exam planning view rights)
+      description: Sorted chronologically by semester, then by phase.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: semester, in: query, schema: { $ref: "#/components/schemas/SemesterId" } }
       responses:
         "200":
-          description: Plan drafts
+          description: Exam plans
           content:
             application/json:
-              schema: { type: array, items: { $ref: "#/components/schemas/PlanDraft" } }
+              schema: { type: array, items: { $ref: "#/components/schemas/ExamPlan" } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Exam planning]
-      summary: Create an exam plan draft (requires `exam-planning`)
+      summary: Create the exam plan of a semester and exam phase (requires `exam-planning`)
       security: [{ bearerAuth: [] }]
-      requestBody: { $ref: "#/components/requestBodies/PlanDraftInput" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [semester, phase]
+              properties:
+                semester: { $ref: "#/components/schemas/SemesterId" }
+                phase: { $ref: "#/components/schemas/ExamPhase", description: Any phase except `none` }
       responses:
-        "201": { description: Created }
-        "400": { $ref: "#/components/responses/BadRequest" }
+        "201":
+          description: Created exam plan
+          content: { application/json: { schema: { $ref: "#/components/schemas/ExamPlan" } } }
+        "400": { description: Invalid input or the exam plan of the semester and phase exists, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /examPlans/{id}:
     parameters: [{ $ref: "#/components/parameters/Id" }]
     get:
       tags: [Exam planning]
-      summary: Exam plan draft with its semester
+      summary: Exam plan with its semester
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Plan draft
+          description: Exam plan
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  planDraft: { $ref: "#/components/schemas/PlanDraft" }
+                  examPlan: { $ref: "#/components/schemas/ExamPlan" }
                   semester: { $ref: "#/components/schemas/Semester" }
                   hasUnpublishedChanges: { type: boolean }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       tags: [Exam planning]
-      summary: Delete an unpublished exam plan draft with its appointments (requires `exam-planning`)
+      summary: Delete a never published exam plan with its appointments (requires `exam-planning`)
       security: [{ bearerAuth: [] }]
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: The exam plan is published }
+        "409": { description: The exam plan was published or is closed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /examPlans/{id}/publish:
     post:
       tags: [Exam planning]
-      summary: Publish the current state of the exam plan; it stays editable (requires `exam-planning`)
+      summary: Publish the current state of the exam plan; it stays editable until closed (requires `exam-planning`)
+      description: Published appointments get the semester and phase of the exam plan.
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "204": { description: Published }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
+  /examPlans/{id}/close:
+    post:
+      tags: [Exam planning]
+      summary: Close the exam plan, which is final (requires `exam-planning`)
+      description: Every later write on the plan responds with 409; reads keep working. There is no reopening.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Closed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The exam plan is closed already or has unpublished changes, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /examPlans/{id}/examPoolConfig:
     parameters: [{ $ref: "#/components/parameters/Id" }]
     get:
@@ -1673,11 +1700,12 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/ExamPoolConfig" } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
   /examPlans/{id}/examEntries:
     parameters: [{ $ref: "#/components/parameters/Id" }]
     get:
       tags: [Exam planning]
-      summary: Appointments of the exam plan draft, optionally overlapping `from`–`to`
+      summary: Appointments of the exam plan, optionally overlapping `from`–`to`
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
       responses:
@@ -1696,10 +1724,10 @@ paths:
               type: array
               items:
                 type: object
-                required: [exam, phase, assessmentMethod, start, end]
+                required: [exam, assessmentMethod, start, end]
+                description: The appointment takes the phase of the exam plan
                 properties:
                   exam: { type: string, format: uuid }
-                  phase: { $ref: "#/components/schemas/ExamPhase" }
                   assessmentMethod: { type: string }
                   start: { type: string, format: date-time }
                   end: { type: string, format: date-time, description: Same day as `start` }
@@ -1708,6 +1736,7 @@ paths:
         "201": { $ref: "#/components/responses/ExamEntryDrafts" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
   /examPlans/{id}/examEntries/{entryId}:
     parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/EntryId" }]
     put:
@@ -1730,6 +1759,7 @@ paths:
         "200": { $ref: "#/components/responses/ExamEntryDrafts" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
     delete:
       tags: [Exam planning]
       summary: Delete an appointment (requires `exam-planning`)
@@ -1737,6 +1767,7 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
   /examPlans/{id}/examEntries/{entryId}/rooms:
     put:
       tags: [Exam planning]
@@ -1763,6 +1794,7 @@ paths:
         "200": { $ref: "#/components/responses/ExamEntryDrafts" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
   /examPlans/{id}/assignInvigilators:
     post:
       tags: [Exam planning]
@@ -1783,16 +1815,19 @@ paths:
         "200": { $ref: "#/components/responses/ExamEntryDrafts" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /examPool:
+        "409": { $ref: "#/components/responses/ExamPlanClosed" }
+  /examPlans/{id}/examPool:
     get:
       tags: [Exam planning]
-      summary: Exams of the published exam lists that still need an appointment
+      summary: Exams of the published exam lists of the plan's semester without an appointment in the plan
+      description: An offer leaves the pool as soon as its exam has an appointment in this exam plan.
       security: [{ bearerAuth: [] }]
       parameters:
+        - { $ref: "#/components/parameters/Id" }
         - name: config
           in: query
           required: true
-          description: URL-encoded JSON `ExamPoolConfig`
+          description: "URL-encoded JSON `ExamPoolConfig` of which only `phases` and `assessmentMethods` are used"
           content: { application/json: { schema: { $ref: "#/components/schemas/ExamPoolConfig" } } }
       responses:
         "200":
@@ -1832,6 +1867,7 @@ paths:
                           assessmentMethods: { type: array, items: { type: string } }
                           registrationPeriod: { type: object, properties: { start: { type: string, format: date }, end: { type: string, format: date } } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /examEntries:
     get:
       tags: [Exam planning]
@@ -1896,7 +1932,7 @@ paths:
                               invigilators: { type: array, items: { type: string } }
                   publishedAt:
                     type: object
-                    description: Last publication time per semester
+                    description: Last publication time per exam plan, keyed by `<semester>/<phase>`, e.g. `sose_2026/sose_1`
                     additionalProperties: { type: string, format: date-time }
         "400": { $ref: "#/components/responses/BadRequest" }
 
@@ -1973,6 +2009,9 @@ components:
     Conflict:
       description: Conflicts with existing data
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    ExamPlanClosed:
+      description: The exam plan is closed
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     Pdf:
       description: PDF document
       content: { application/pdf: { schema: { type: string, contentMediaType: application/pdf } } }
@@ -2036,7 +2075,8 @@ components:
         end: { type: string, format: date }
     ExamPhase:
       type: string
-      enum: [wise_1, sose_1, sose_2, off_wise, off_sose, off_schedule, none]
+      enum: [wise_1, wise_2, sose_1, sose_2, sose_3, lecture_free, in_course, off_wise, off_sose, off_schedule, none]
+      description: "`off_wise`, `off_sose` and `off_schedule` are deprecated: valid in existing data, but not for new exam plans"
     EmploymentType: { type: string, enum: [prof, wma, adjunct_lecturer, unknown] }
     Identity:
       type: object
@@ -2726,7 +2766,6 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [schedule, exam] }
         semester: { $ref: "#/components/schemas/SemesterId" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -2744,12 +2783,22 @@ components:
           items:
             allOf: [{ $ref: "#/components/schemas/ModuleRef" }]
             properties: { firstExaminer: { $ref: "#/components/schemas/IdentityRef" } }
+    ExamPlan:
+      type: object
+      description: Exam plan of a semester and exam phase, editable and publishable until closed
+      properties:
+        id: { type: string, format: uuid }
+        semester: { $ref: "#/components/schemas/SemesterId" }
+        phase: { $ref: "#/components/schemas/ExamPhase", description: Any phase except `none` }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: [string, "null"], format: date-time }
+        closedAt: { type: [string, "null"], format: date-time }
     ExamPoolConfig:
       type: object
-      required: [semester]
+      description: Without a stored configuration, `phases` is the plan's phase and `assessmentMethods` are the written ones
       properties:
-        semester: { $ref: "#/components/schemas/SemesterId" }
-        phases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" }, description: Empty matches all }
+        phases: { type: array, items: { $ref: "#/components/schemas/ExamPhase" }, description: "Empty matches all. A numbered phase (`wise_1`, `sose_2`, …) excludes the other numbered ones and the other semester's (`off_sose` for `wise_*`, `off_wise` for `sose_*`)" }
         assessmentMethods: { type: array, items: { type: string }, description: Empty matches all }
         availableInvigilators: { type: array, items: { type: string } }
     ExamEntryModule:
@@ -2784,7 +2833,7 @@ components:
         teachingUnits: { type: array, items: { type: string, format: uuid } }
     ExamEntryDraft:
       type: object
-      description: Exam appointment of a plan draft with planning figures
+      description: Exam appointment of an exam plan with planning figures
       properties:
         id: { type: string, format: uuid }
         start: { type: string, format: date-time }
@@ -2792,7 +2841,7 @@ components:
         examName: { type: string }
         assessmentMethod: { type: string }
         exam: { type: string, format: uuid }
-        phase: { $ref: "#/components/schemas/ExamPhase" }
+        phase: { $ref: "#/components/schemas/ExamPhase", description: The phase of the exam plan }
         expectedParticipants: { type: [integer, "null"] }
         modules:
           type: array

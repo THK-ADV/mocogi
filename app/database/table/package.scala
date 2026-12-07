@@ -13,7 +13,6 @@ import models.schedule.CourseType
 import models.schedule.ScheduleEntrySeriesId
 import service.pipeline.Print
 import slick.jdbc.PostgresProfile.api.*
-import models.schedule.PlanDraftKind
 
 package object table {
   implicit val responsibilityTypeColumnType: BaseColumnType[ResponsibilityType] =
@@ -81,8 +80,6 @@ package object table {
 
   given BaseColumnType[AssessmentMethodSource] =
     MappedColumnType.base[AssessmentMethodSource, String](_.id, AssessmentMethodSource.apply)
-
-  given BaseColumnType[PlanDraftKind] = MappedColumnType.base[PlanDraftKind, String](_.id, PlanDraftKind.apply)
 
   given BaseColumnType[CourseType] = MappedColumnType.base[CourseType, String](_.id, CourseType.apply)
 

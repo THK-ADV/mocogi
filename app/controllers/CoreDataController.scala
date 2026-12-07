@@ -13,7 +13,6 @@ import scala.util.control.NonFatal
 import auth.AuthorizationAction
 import controllers.actions.UserResolveAction
 import database.repo.core.*
-import database.repo.schedule.RoomRepository
 import database.repo.JSONRepository
 import database.repo.PermissionRepository
 import database.view.ModuleViewRepository

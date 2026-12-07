@@ -4,7 +4,7 @@ import java.util.UUID
 
 import database.MyPostgresProfile.api.*
 
-/** Integration tests of `schedule.publish_exam_plan` and `schedule.exam_plan_has_unpublished_changes`. */
+/** Integration tests of `exams.publish_exam_plan` and `exams.exam_plan_has_unpublished_changes`. */
 final class PublishExamPlanSpec extends ExamFixtures {
 
   protected def idPrefix = 4
@@ -24,7 +24,7 @@ final class PublishExamPlanSpec extends ExamFixtures {
 
   private val fixtures = DBIO.seq(
     examPlan(plan, "wise_2098"),
-    examPlan(otherPlan, "sose_2098"),
+    examPlan(otherPlan, "sose_2098", "sose_1"),
     exam(math, "Mathe"),
     exam(physics, "Physik"),
     insertRoom(hall, "Fixture Hall"),
@@ -35,7 +35,7 @@ final class PublishExamPlanSpec extends ExamFixtures {
     roomDraft(moved, lab),
     entryDraft(removed, plan, physics, 12, 13),
     roomDraft(removed, hall, List("abr")),
-    entryDraft(kept, plan, physics, 14, 15, Some("oral-exam"), "wise_2"),
+    entryDraft(kept, plan, physics, 14, 15, Some("oral-exam")),
     roomDraft(kept, lab, List("aaz")),
     entryDraft(foreign, otherPlan, math, 9, 10),
     roomDraft(foreign, hall, List("abe"))
@@ -44,56 +44,56 @@ final class PublishExamPlanSpec extends ExamFixtures {
   private type Entry = (String, String, String, String, Option[String], String, String)
   private type Room  = (String, String, String, Option[String], Option[String])
 
-  /** Published fields of the drafts of the plan keyed by draft id. */
+  /** Published fields of the drafts of the plan, with its semester and phase, keyed by draft id. */
   private def drafts(p: UUID): DBIO[(Vector[Entry], Vector[Room])] =
-    sql"""SELECT draft.id::text, plan.semester, draft.exam::text, draft.phase, draft.assessment_method,
+    sql"""SELECT draft.id::text, exam_plan.semester, draft.exam::text, exam_plan.phase, draft.assessment_method,
                  draft."start"::text, draft."end"::text
-          FROM schedule.exam_entry_draft draft JOIN schedule.plan_draft plan ON plan.id = draft.plan_draft
-          WHERE draft.plan_draft = ${p.toString}::uuid ORDER BY 1"""
+          FROM exams.exam_entry_draft draft JOIN exams.exam_plan exam_plan ON exam_plan.id = draft.plan
+          WHERE draft.plan = ${p.toString}::uuid ORDER BY 1"""
       .as[Entry]
       .zip(sql"""SELECT draft_room.exam_entry_draft::text, draft_room.room::text, draft_room.invigilators::text,
                    draft_room.partition_by, draft_room.partition_value
-            FROM schedule.exam_room_draft draft_room
-            JOIN schedule.exam_entry_draft draft ON draft.id = draft_room.exam_entry_draft
-            WHERE draft.plan_draft = ${p.toString}::uuid ORDER BY 1, 2""".as[Room])
+            FROM exams.exam_room_draft draft_room
+            JOIN exams.exam_entry_draft draft ON draft.id = draft_room.exam_entry_draft
+            WHERE draft.plan = ${p.toString}::uuid ORDER BY 1, 2""".as[Room])
 
   /** Published copies of the plan keyed by their source draft id, in the shape of [[drafts]]. */
   private def published(p: UUID): DBIO[(Vector[Entry], Vector[Room])] =
     sql"""SELECT live.source_exam_entry_draft::text, live.semester, live.exam::text, live.phase, live.assessment_method,
                  live."start"::text, live."end"::text
-          FROM schedule.exam_entry live
-          WHERE live.source_plan_draft = ${p.toString}::uuid ORDER BY 1"""
+          FROM exams.exam_entry live
+          WHERE live.source_plan = ${p.toString}::uuid ORDER BY 1"""
       .as[Entry]
       .zip(sql"""SELECT live.source_exam_entry_draft::text, live_room.room::text, live_room.invigilators::text,
                    live_room.partition_by, live_room.partition_value
-            FROM schedule.exam_room live_room JOIN schedule.exam_entry live ON live.id = live_room.exam_entry
-            WHERE live.source_plan_draft = ${p.toString}::uuid ORDER BY 1, 2""".as[Room])
+            FROM exams.exam_room live_room JOIN exams.exam_entry live ON live.id = live_room.exam_entry
+            WHERE live.source_plan = ${p.toString}::uuid ORDER BY 1, 2""".as[Room])
 
   /** Ids and physical row versions of the published rows, which change on every write. */
   private val versions: DBIO[Map[String, (String, String)]] =
-    sql"""SELECT live.source_exam_entry_draft::text, live.id::text, live.ctid::text FROM schedule.exam_entry live
-          WHERE live.source_plan_draft = ${plan.toString}::uuid
+    sql"""SELECT live.source_exam_entry_draft::text, live.id::text, live.ctid::text FROM exams.exam_entry live
+          WHERE live.source_plan = ${plan.toString}::uuid
           UNION ALL
           SELECT live.source_exam_entry_draft::text || '/' || live_room.room, live.id::text, live_room.ctid::text
-          FROM schedule.exam_room live_room JOIN schedule.exam_entry live ON live.id = live_room.exam_entry
-          WHERE live.source_plan_draft = ${plan.toString}::uuid"""
+          FROM exams.exam_room live_room JOIN exams.exam_entry live ON live.id = live_room.exam_entry
+          WHERE live.source_plan = ${plan.toString}::uuid"""
       .as[(String, String, String)]
       .map(_.map((key, id, version) => key -> (id, version)).toMap)
 
   private val publishedAt =
-    sql"SELECT published_at IS NOT NULL FROM schedule.plan_draft WHERE id = ${plan.toString}::uuid".as[Boolean].head
+    sql"SELECT published_at IS NOT NULL FROM exams.exam_plan WHERE id = ${plan.toString}::uuid".as[Boolean].head
 
   private def updateEntry(e: UUID, set: String) =
-    sqlu"UPDATE schedule.exam_entry_draft SET #$set WHERE id = ${e.toString}::uuid"
+    sqlu"UPDATE exams.exam_entry_draft SET #$set WHERE id = ${e.toString}::uuid"
 
-  private def deleteEntry(e: UUID) = sqlu"DELETE FROM schedule.exam_entry_draft WHERE id = ${e.toString}::uuid"
+  private def deleteEntry(e: UUID) = sqlu"DELETE FROM exams.exam_entry_draft WHERE id = ${e.toString}::uuid"
 
   private def updateRoom(e: UUID, r: UUID, set: String) =
-    sqlu"""UPDATE schedule.exam_room_draft SET #$set
+    sqlu"""UPDATE exams.exam_room_draft SET #$set
            WHERE exam_entry_draft = ${e.toString}::uuid AND room = ${r.toString}::uuid"""
 
   private def deleteRoom(e: UUID, r: UUID) =
-    sqlu"""DELETE FROM schedule.exam_room_draft WHERE exam_entry_draft = ${e.toString}::uuid AND room = ${r.toString}::uuid"""
+    sqlu"""DELETE FROM exams.exam_room_draft WHERE exam_entry_draft = ${e.toString}::uuid AND room = ${r.toString}::uuid"""
 
   /** The changes after the first publication. */
   private val changes = DBIO.seq(
@@ -102,7 +102,7 @@ final class PublishExamPlanSpec extends ExamFixtures {
     deleteRoom(moved, lab),
     roomDraft(moved, annex, List("abr")),
     deleteEntry(removed),
-    entryDraft(added, plan, math, 16, 17, Some("written-exam"), "wise_2"),
+    entryDraft(added, plan, math, 16, 17, Some("written-exam")),
     roomDraft(added, hall)
   )
 
@@ -176,7 +176,7 @@ final class PublishExamPlanSpec extends ExamFixtures {
       _       <- fixtures
       _       <- publishExamPlan(plan)
       _       <- publishExamPlan(otherPlan)
-      _       <- sqlu"DELETE FROM schedule.exam_entry_draft WHERE plan_draft = ${plan.toString}::uuid"
+      _       <- sqlu"DELETE FROM exams.exam_entry_draft WHERE plan = ${plan.toString}::uuid"
       _       <- publishExamPlan(plan)
       state   <- published(plan)
       other   <- published(otherPlan)
@@ -185,25 +185,26 @@ final class PublishExamPlanSpec extends ExamFixtures {
 
     state shouldBe (Vector.empty, Vector.empty)
     other._1.map(_._1) shouldBe Vector(foreign.toString)
+    other._1.map(_._4) shouldBe Vector("sose_1")
     other._2.size shouldBe 1
     pending shouldBe false
   }
 
   private val unpublishedChanges = List(
-    "a moved appointment"           -> updateEntry(kept, """"end" = "end" + interval '1 minute'"""),
-    "another phase"                 -> updateEntry(kept, "phase = 'wise_1'"),
-    "a cleared assessment method"   -> updateEntry(kept, "assessment_method = NULL"),
-    "a set assessment method"       -> updateEntry(removed, "assessment_method = 'written-exam'"),
-    "another exam"                  -> updateEntry(kept, s"exam = '$math'"),
-    "an added appointment"          -> entryDraft(added, plan, math, 16, 17),
-    "a deleted appointment"         -> deleteEntry(removed),
-    "an added room"                 -> roomDraft(kept, hall),
-    "a removed room"                -> deleteRoom(moved, lab),
-    "a replaced room"               -> updateRoom(kept, lab, s"room = '$annex'"),
-    "changed invigilators"          -> updateRoom(kept, lab, "invigilators = '{aaz,abr}'"),
-    "removed invigilators"          -> updateRoom(kept, lab, "invigilators = '{}'"),
-    "a cleared partition"           -> updateRoom(moved, hall, "partition_by = NULL, partition_value = NULL"),
-    "another participant partition" -> updateRoom(moved, hall, "partition_value = 'L-Z'")
+    "a moved appointment"               -> updateEntry(kept, """"end" = "end" + interval '1 minute'"""),
+    "a published copy of another phase" -> sqlu"UPDATE exams.exam_entry SET phase = 'sose_1' WHERE source_exam_entry_draft = ${kept.toString}::uuid",
+    "a cleared assessment method"       -> updateEntry(kept, "assessment_method = NULL"),
+    "a set assessment method"           -> updateEntry(removed, "assessment_method = 'written-exam'"),
+    "another exam"                      -> updateEntry(kept, s"exam = '$math'"),
+    "an added appointment"              -> entryDraft(added, plan, math, 16, 17),
+    "a deleted appointment"             -> deleteEntry(removed),
+    "an added room"                     -> roomDraft(kept, hall),
+    "a removed room"                    -> deleteRoom(moved, lab),
+    "a replaced room"                   -> updateRoom(kept, lab, s"room = '$annex'"),
+    "changed invigilators"              -> updateRoom(kept, lab, "invigilators = '{aaz,abr}'"),
+    "removed invigilators"              -> updateRoom(kept, lab, "invigilators = '{}'"),
+    "a cleared partition"               -> updateRoom(moved, hall, "partition_by = NULL, partition_value = NULL"),
+    "another participant partition"     -> updateRoom(moved, hall, "partition_value = 'L-Z'")
   )
 
   private val draftOnlyChanges = List(

@@ -17,7 +17,7 @@ import git.GitWebConfig
 import logging.CorrelationId
 import models.*
 import permission.ModuleDraftCheck
-import play.api.i18n.I18nSupport
+import play.api.i18n.Lang
 import play.api.i18n.Messages
 import play.api.libs.json.*
 import play.api.mvc.AbstractController
@@ -44,7 +44,6 @@ final class ModuleDraftController @Inject() (
     with ModuleDraftCheck
     with UserResolveAction
     with JsonNullWritable
-    with I18nSupport
     with Logging {
 
   def checkModuleDraftBranchConsistency() =
@@ -71,11 +70,11 @@ final class ModuleDraftController @Inject() (
 
   // Returns changed module draft keys for module edit
   def keys(moduleId: UUID) =
-    auth.andThen(resolveUser).andThen(canEditModule(moduleId)).async { request =>
+    auth.andThen(resolveUser).andThen(canEditModule(moduleId)).async { _ =>
       moduleDraftService
         .getByModuleOpt(moduleId)
         .map { draft =>
-          val messages             = request.messages
+          val messages             = cc.messagesApi.preferred(Seq(Lang("de")))
           val (reviewed, modified) = draft
             .map(d =>
               (

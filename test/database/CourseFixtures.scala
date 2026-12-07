@@ -33,8 +33,8 @@ trait CourseFixtures extends ExamFixtures {
            VALUES (${module.toString}::uuid, ${units.mkString("{", ",", "}")}::uuid[])"""
 
   protected def schedulePlan(plan: UUID, semester: String): DBIO[Int] =
-    sqlu"""INSERT INTO schedule.plan_draft (id, kind, semester, created_at, updated_at)
-           VALUES (${plan.toString}::uuid, 'schedule', $semester, LOCALTIMESTAMP, LOCALTIMESTAMP)"""
+    sqlu"""INSERT INTO schedule.plan_draft (id, semester, created_at, updated_at)
+           VALUES (${plan.toString}::uuid, $semester, LOCALTIMESTAMP, LOCALTIMESTAMP)"""
 
   /** A PO assignment of a schedule entry. */
   protected def po(po: String, mandatory: Boolean, semesters: Int*): JsValue =
