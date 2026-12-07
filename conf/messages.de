@@ -1,20 +1,25 @@
 # Exam Phase
-exam_phase.label.wise_1=Wintersemester Termin 1 (Jan.-Apr.)
-exam_phase.label.sose_1=Sommersemester Termin 1 (Juli)
-exam_phase.label.sose_2=Sommersemester Termin 2 (Sep./Okt.)
-exam_phase.label.off_schedule=Außerhalb der Prüfungswochen
+exam_phase.label.wise_1=Wintersemester Termin 1 (Nov.)
+exam_phase.label.wise_2=Wintersemester Termin 2 (Feb.)
+exam_phase.label.sose_1=Sommersemester Termin 1 (Mai)
+exam_phase.label.sose_2=Sommersemester Termin 2 (Juli)
+exam_phase.label.sose_3=Sommersemester Termin 3 (Sep.)
+exam_phase.label.lecture_free=Vorlesungsfreie Zeit
+exam_phase.label.in_course=Veranstaltungsbegleitend
 exam_phase.label.off_wise=Außerhalb des Wintersemesters
 exam_phase.label.off_sose=Außerhalb des Sommersemesters
+exam_phase.label.off_schedule=Außerhalb der Prüfungswochen
 exam_phase.label.none=TBA
-exam_phase.short.wise_1=WiSe
-exam_phase.short.sose=SoSe
-exam_phase.short.wise=Wise
+exam_phase.short.wise_1=WiSe 1
+exam_phase.short.wise_2=WiSe 2
 exam_phase.short.sose_1=SoSe 1
 exam_phase.short.sose_2=SoSe 2
-exam_phase.short.off=Außerhalb
-exam_phase.short.off_schedule=Außerhalb
+exam_phase.short.sose_3=SoSe 3
+exam_phase.short.lecture_free=Vorl.-frei
+exam_phase.short.in_course=Begleitend
 exam_phase.short.off_wise=Außerhalb WiSe
 exam_phase.short.off_sose=Außerhalb SoSe
+exam_phase.short.off_schedule=Außerhalb
 exam_phase.short.none=TBA
 
 # Module Keys

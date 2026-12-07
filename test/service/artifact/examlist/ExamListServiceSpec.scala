@@ -24,13 +24,13 @@ final class ExamListServiceSpec extends AnyFunSuite with Matchers {
   private val config = ExamListConfig(
     semester = "wise_2026",
     date = None,
-    examPhases = List("wise_1", "off_wise"),
+    examPhases = List("wise_1", "lecture_free"),
     excludeGenericModules = false,
     excludedModuleIds = Nil,
     excludedExams = Nil,
     registrationPeriods = Map(
-      "wise_1"   -> DateRange(Some(wiseStart), Some(wiseEnd)),
-      "off_wise" -> DateRange(Some(offStart), Some(offEnd))
+      "wise_1"       -> DateRange(Some(wiseStart), Some(wiseEnd)),
+      "lecture_free" -> DateRange(Some(offStart), Some(offEnd))
     ),
     registrationOverrides = Nil
   )
@@ -81,14 +81,14 @@ final class ExamListServiceSpec extends AnyFunSuite with Matchers {
 
   test("an override of exam and phase beats the global period without leaking to other exams or phases") {
     val period = ExamListPeriod(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 5))
-    val m      = module(moduleA, List("wise_1", "off_wise"), List("Klausur", "Praktikum"))
+    val m      = module(moduleA, List("wise_1", "lecture_free"), List("Klausur", "Praktikum"))
     val c      = config.copy(registrationOverrides =
       List(RegistrationOverride(moduleA, examId(moduleA, "Klausur"), "wise_1", Some(period.start), Some(period.end)))
     )
 
     prepared(m)(c).flatMap(_.exams) shouldBe List(
-      exam(m, "Klausur", "wise_1"   -> period, "off_wise" -> off),
-      exam(m, "Praktikum", "wise_1" -> wise, "off_wise"   -> off)
+      exam(m, "Klausur", "wise_1"   -> period, "lecture_free" -> off),
+      exam(m, "Praktikum", "wise_1" -> wise, "lecture_free"   -> off)
     )
   }
 
@@ -108,31 +108,31 @@ final class ExamListServiceSpec extends AnyFunSuite with Matchers {
 
   test("incomplete and absent periods are all reported together across modules, exams and phases") {
     val c = config.copy(registrationPeriods = Map("wise_1" -> DateRange(Some(wiseStart), None)))
-    val a = module(moduleA, List("wise_1", "off_wise"), List("Klausur", "Praktikum"))
-    val b = module(moduleB, List("off_wise"))
+    val a = module(moduleA, List("wise_1", "lecture_free"), List("Klausur", "Praktikum"))
+    val b = module(moduleB, List("lecture_free"))
     val d = module(moduleC, List("wise_1"))
 
     ExamListService.prepare(c, Seq(a, b, d)) shouldBe Left(
       List(
         s"missing registration period for module ${a.title} ($moduleA), exam Klausur, phase wise_1",
-        s"missing registration period for module ${a.title} ($moduleA), exam Klausur, phase off_wise",
+        s"missing registration period for module ${a.title} ($moduleA), exam Klausur, phase lecture_free",
         s"missing registration period for module ${a.title} ($moduleA), exam Praktikum, phase wise_1",
-        s"missing registration period for module ${a.title} ($moduleA), exam Praktikum, phase off_wise",
-        s"missing registration period for module ${b.title} ($moduleB), exam ${b.title}, phase off_wise",
+        s"missing registration period for module ${a.title} ($moduleA), exam Praktikum, phase lecture_free",
+        s"missing registration period for module ${b.title} ($moduleB), exam ${b.title}, phase lecture_free",
         s"missing registration period for module ${d.title} ($moduleC), exam ${d.title}, phase wise_1"
       ).mkString("; ")
     )
   }
 
   test("module phases are intersected with the configured phases in module order, modules without any are dropped") {
-    val a = module(moduleA, List("off_wise", "sose_1", "wise_1"))
+    val a = module(moduleA, List("lecture_free", "sose_1", "wise_1"))
     val b = module(moduleB, List("sose_1", "none"))
 
     prepared(a, b)() shouldBe List(
       PreparedExamListEntry(
         a,
-        List("off_wise", "wise_1"),
-        List(exam(a, a.title, "off_wise" -> off, "wise_1" -> wise))
+        List("lecture_free", "wise_1"),
+        List(exam(a, a.title, "lecture_free" -> off, "wise_1" -> wise))
       )
     )
   }
@@ -167,9 +167,9 @@ final class ExamListServiceSpec extends AnyFunSuite with Matchers {
 
   test("excluded modules are dropped without requiring a registration period") {
     val c =
-      config.copy(excludedModuleIds = List(moduleA), registrationPeriods = config.registrationPeriods - "off_wise")
+      config.copy(excludedModuleIds = List(moduleA), registrationPeriods = config.registrationPeriods - "lecture_free")
 
-    prepared(module(moduleA, List("off_wise")), module(moduleB))(c).map(_.module.id) shouldBe List(moduleB)
+    prepared(module(moduleA, List("lecture_free")), module(moduleB))(c).map(_.module.id) shouldBe List(moduleB)
   }
 
   test("generic modules drop the phase none, have no exams and need no registration periods") {

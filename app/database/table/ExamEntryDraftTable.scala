@@ -1,4 +1,4 @@
-package database.table.schedule
+package database.table
 
 import java.time.Instant
 import java.util.UUID
@@ -6,21 +6,19 @@ import java.util.UUID
 import database.Schema
 import slick.jdbc.PostgresProfile.api.*
 
-/** Exam appointment of an exam plan draft. Reads use `functions.sql`. */
+/** Exam appointment of an exam plan in the plan's phase. Reads use `functions.sql`. */
 private[database] final class ExamEntryDraftTable(tag: Tag)
-    extends Table[(UUID, UUID, UUID, String, Instant, Instant, Option[Int], Option[String])](
+    extends Table[(UUID, UUID, UUID, Instant, Instant, Option[Int], Option[String])](
       tag,
-      Some(Schema.Schedule.name),
+      Some(Schema.Exams.name),
       "exam_entry_draft"
     ) {
 
   def id = column[UUID]("id", O.PrimaryKey)
 
-  def planDraft = column[UUID]("plan_draft")
+  def plan = column[UUID]("plan")
 
   def exam = column[UUID]("exam")
-
-  def phase = column[String]("phase")
 
   def start = column[Instant]("start")
 
@@ -30,5 +28,5 @@ private[database] final class ExamEntryDraftTable(tag: Tag)
 
   def assessmentMethod = column[Option[String]]("assessment_method")
 
-  override def * = (id, planDraft, exam, phase, start, end, expectedParticipants, assessmentMethod)
+  override def * = (id, plan, exam, start, end, expectedParticipants, assessmentMethod)
 }

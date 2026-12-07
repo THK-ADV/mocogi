@@ -1,4 +1,4 @@
-package models.schedule
+package models
 
 import java.time.Instant
 import java.util.UUID
@@ -29,8 +29,9 @@ object InvigilationDuty {
 
   /**
    * Fills the open known demand of the selected duties in the given order greedily with the candidates having the
-   * fewest duties, ties broken by id. Candidates are never added to a duty overlapping one of theirs, which includes
-   * the same room. Existing invigilators stay, so the result is a deterministic heuristic, not an optimal schedule.
+   * fewest duties, ties broken by the order of `candidates`. Candidates are never added to a duty overlapping one of
+   * theirs, which includes the same room. Existing invigilators stay, so the result is a heuristic, not an optimal
+   * schedule.
    * Duties outside the selection only count towards load and overlaps.
    *
    * @return
@@ -57,7 +58,7 @@ object InvigilationDuty {
         else
           candidates
             .filter(p => busy(p).forall(o => !d.start.isBefore(o.end) || !d.end.isAfter(o.start)))
-            .sortBy(p => (load(p), p))
+            .sortBy(load(_))
             .take(open)
       chosen.foreach(take(_, d))
       Option.when(chosen.nonEmpty)(d.copy(invigilators = (d.invigilators ++ chosen).sorted))

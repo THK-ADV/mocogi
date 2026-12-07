@@ -1,4 +1,4 @@
-package models.schedule
+package models
 
 import java.time.Instant
 import java.util.UUID
@@ -28,7 +28,9 @@ final class InvigilationDutySpec extends AnyFunSuite with Matchers {
 
   private def invigilators(changed: List[InvigilationDuty]) = changed.map(d => (d.entry, d.room) -> d.invigilators)
 
-  test("fills the open demand with the candidates of the fewest duties, ties broken by id, keeping existing ones") {
+  test(
+    "fills the open demand with the candidates of the fewest duties, ties broken by candidate order, keeping existing ones"
+  ) {
     val busy = duty(1, 8, 9, Some(2), "a", "b")()
     val open = duty(2, 10, 11, Some(3), "z")()
 
@@ -42,7 +44,7 @@ final class InvigilationDutySpec extends AnyFunSuite with Matchers {
 
     val changed = InvigilationDuty.assign(duties, Seq("b", "a"), all(duties*))
 
-    changed.map(_.invigilators) shouldBe List(List("a"), List("b"), List("a"), List("b"))
+    changed.map(_.invigilators) shouldBe List(List("b"), List("a"), List("b"), List("a"))
   }
 
   test("never assigns a candidate to overlapping duties, also not in another room, but to adjacent ones") {

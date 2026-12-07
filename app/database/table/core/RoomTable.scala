@@ -1,13 +1,13 @@
-package database.table.schedule
+package database.table.core
 
 import java.util.UUID
 
 import database.MyPostgresProfile.MyAPI.simpleStrListTypeMapper
 import database.Schema
-import models.schedule.Room
+import models.core.Room
 import slick.jdbc.PostgresProfile.api.*
 
-private[database] final class RoomTable(tag: Tag) extends Table[Room](tag, Some(Schema.Schedule.name), "room") {
+private[database] final class RoomTable(tag: Tag) extends Table[Room](tag, Some(Schema.Core.name), "room") {
 
   def id = column[UUID]("id", O.PrimaryKey)
 

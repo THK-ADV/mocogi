@@ -50,10 +50,6 @@ DROP FUNCTION IF EXISTS exams.module_ref(modules.module);
 
 DROP FUNCTION IF EXISTS exams.module_ref(modules.module, core.identity);
 
-DROP FUNCTION IF EXISTS schedule.identity_ref(core.identity);
-
-DROP FUNCTION IF EXISTS schedule.set_exam_room_drafts;
-
 DROP VIEW IF EXISTS modules.module_core_raw;
 
 DROP VIEW IF EXISTS modules.module_core;
@@ -811,7 +807,7 @@ room_set AS MATERIALIZED(
           room_set.rooms
 ) WITH ORDINALITY room_id( id, position
 )
-        JOIN schedule.room room ON room.id = room_id.id
+        JOIN core.room room ON room.id = room_id.id
 ) AS json
     FROM(
       SELECT DISTINCT
@@ -924,7 +920,7 @@ room_set AS MATERIALIZED(
           room_set.rooms
 ) WITH ORDINALITY room_id( id, position
 )
-        JOIN schedule.room room ON room.id = room_id.id
+        JOIN core.room room ON room.id = room_id.id
 ) AS json
     FROM(
       SELECT DISTINCT
@@ -1128,7 +1124,7 @@ CREATE OR REPLACE FUNCTION schedule.get_bookings(p_ids uuid[])
     FROM
       unnest(booking.rooms)
       WITH ORDINALITY room_id(id, position)
-        JOIN schedule.room room ON room.id = room_id.id) rooms
+        JOIN core.room room ON room.id = room_id.id) rooms
   CROSS JOIN LATERAL(
     SELECT
       coalesce(jsonb_agg(jsonb_build_object('id', identity.id, 'label', CASE WHEN identity.kind = 'person' THEN
@@ -1447,7 +1443,7 @@ $$;
 -- once instead of re-encoding every nested jsonb value at each level. The
 -- label is the lastname of a person, whose firstname comes separately, so
 -- that clients choose how to name them; other identities have no firstname.
-CREATE OR REPLACE FUNCTION schedule.identity_ref(i core.identity)
+CREATE OR REPLACE FUNCTION core.identity_ref(i core.identity)
   RETURNS json
   LANGUAGE sql
   STABLE
@@ -1473,7 +1469,7 @@ CREATE OR REPLACE FUNCTION exams.module_ref(m modules.module, examiner core.iden
   STABLE
   AS $$
   SELECT
-    json_build_object('id', m.id, 'title', m.title, 'abbrev', m.abbrev, 'ects', m.ects, 'status', m.status, 'firstExaminer', schedule.identity_ref(examiner));
+    json_build_object('id', m.id, 'title', m.title, 'abbrev', m.abbrev, 'ects', m.ects, 'status', m.status, 'firstExaminer', core.identity_ref(examiner));
 $$;
 
 -- Returns the exams with their modules sorted by name and id, all if p_ids is
@@ -1741,13 +1737,13 @@ CREATE OR REPLACE FUNCTION exams.merge_exams(p_target uuid, p_sources uuid[], p_
       WHERE
         jsonb_path_exists(list_config.config, '$ ? (@.excludedExams[*].exam == $sources[*] || @.registrationOverrides[*].exam == $sources[*])', jsonb_build_object('sources', p_sources));
         UPDATE
-          schedule.exam_entry_draft draft
+          exams.exam_entry_draft draft
         SET
           exam = p_target
         WHERE
           draft.exam = ANY(p_sources);
           UPDATE
-            schedule.exam_entry live
+            exams.exam_entry live
           SET
             exam = p_target
           WHERE
@@ -1835,15 +1831,15 @@ GROUP BY
   related.exam
 $$;
 
--- Returns the planning pool of a semester, sorted by exam name, exam and
+-- Returns the planning pool of an exam plan, sorted by exam name, exam and
 -- phase. An offer is an exam and a registration phase of the published exam
--- lists of the semester. Its `sources` are the list rows with the exam in that
+-- lists of the plan's semester. Its `sources` are the list rows with the exam in that
 -- phase, the most recent list first (list and row ids as tiebreakers), and its first
 -- examiners and methods their distinct unions. Selected are the offers in
 -- one of p_phases where any source has one of p_methods, an empty array
--- matching any, and that have no appointment in the semester's exam plan yet.
+-- matching any, whose exam has no appointment in the plan yet.
 -- Names and modules are live.
-CREATE OR REPLACE FUNCTION exams.exam_pool(p_semester text, p_phases text[], p_methods text[])
+CREATE OR REPLACE FUNCTION exams.exam_pool(p_plan uuid, p_phases text[], p_methods text[])
   RETURNS jsonb
   LANGUAGE sql
   STABLE
@@ -1870,7 +1866,13 @@ CREATE OR REPLACE FUNCTION exams.exam_pool(p_semester text, p_phases text[], p_m
       CROSS JOIN jsonb_each(list_exam.value -> 'registrationPeriods') AS period(key,
         value)
     WHERE
-      list.semester = p_semester
+      list.semester =(
+        SELECT
+          exam_plan.semester
+        FROM
+          exams.exam_plan exam_plan
+        WHERE
+          exam_plan.id = p_plan)
 ),
 -- the phase is part of the offer, so filtering sources by phase keeps whole offers
 listed AS(
@@ -1886,17 +1888,14 @@ listed AS(
     source
   WHERE(cardinality(p_phases) = 0
     OR source.phase = ANY(p_phases))
-  -- planned offers leave the pool
+  -- offers of planned exams leave the pool
   AND NOT EXISTS(
     SELECT
     FROM
-      schedule.plan_draft plan
-      JOIN schedule.exam_entry_draft draft ON draft.plan_draft = plan.id
+      exams.exam_entry_draft draft
     WHERE
-      plan.kind = 'exam'
-      AND plan.semester = p_semester
-      AND draft.exam = source.exam
-      AND draft.phase = source.phase)
+      draft.plan = p_plan
+      AND draft.exam = source.exam)
   GROUP BY
     source.exam,
     source.phase
@@ -1925,7 +1924,7 @@ offer_examiner AS(
   SELECT
     offer.exam,
     offer.phase,
-    json_agg(schedule.identity_ref(examiner)
+    json_agg(core.identity_ref(examiner)
     ORDER BY examiner.id) AS first_examiners
   FROM
     offer
@@ -1968,12 +1967,12 @@ $$;
 -- [{ room, allocatedSeats, requiredInvigilators, invigilators, partitionBy, partitionValue }], writing only
 -- the rows that change, and returns whether any did. Both writes see the same snapshot, which is safe as
 -- they affect disjoint rooms.
-CREATE OR REPLACE FUNCTION schedule.set_exam_room_drafts(p_exam_entry_draft uuid, p_rooms jsonb)
+CREATE OR REPLACE FUNCTION exams.set_exam_room_drafts(p_exam_entry_draft uuid, p_rooms jsonb)
   RETURNS boolean
   LANGUAGE sql
   AS $$
   WITH removed AS(
-    DELETE FROM schedule.exam_room_draft draft_room
+    DELETE FROM exams.exam_room_draft draft_room
     WHERE draft_room.exam_entry_draft = p_exam_entry_draft
       AND NOT EXISTS(
         SELECT
@@ -1984,7 +1983,7 @@ CREATE OR REPLACE FUNCTION schedule.set_exam_room_drafts(p_exam_entry_draft uuid
       1
 ),
 written AS(
-INSERT INTO schedule.exam_room_draft AS draft_room(exam_entry_draft, room, allocated_seats, required_invigilators, invigilators, partition_by, partition_value)
+INSERT INTO exams.exam_room_draft AS draft_room(exam_entry_draft, room, allocated_seats, required_invigilators, invigilators, partition_by, partition_value)
   SELECT
     p_exam_entry_draft,
     allocation.room,
@@ -2019,16 +2018,16 @@ INSERT INTO schedule.exam_room_draft AS draft_room(exam_entry_draft, room, alloc
 $$;
 
 -- Returns enriched exam appointments sorted by start and id: the drafts of
--- p_plan_draft if given, otherwise the published ones of p_semester (all if
+-- p_plan if given, otherwise the published ones of p_semester (all if
 -- NULL). p_ids restricts them to the ids and p_from/p_to to those overlapping
 -- the interval, NULL skips the filter. The exam name, its active modules of
 -- POs valid today with ECTS and first examiners, their PO relations, rooms and
 -- people are resolved
 -- once for all selected appointments. Each side gets only what it uses: drafts
--- the exam, phase, module methods, room capacities and the planning figures,
+-- the exam, their plan's phase, module methods, room capacities and the planning figures,
 -- which are not published; published appointments the teaching units of their
 -- modules for filtering.
-CREATE OR REPLACE FUNCTION schedule.get_exam_entries(p_plan_draft uuid, p_semester text, p_ids uuid[], p_from timestamptz, p_to timestamptz)
+CREATE OR REPLACE FUNCTION exams.get_exam_entries(p_plan uuid, p_semester text, p_ids uuid[], p_from timestamptz, p_to timestamptz)
   RETURNS jsonb
   LANGUAGE sql
   STABLE
@@ -2037,15 +2036,16 @@ CREATE OR REPLACE FUNCTION schedule.get_exam_entries(p_plan_draft uuid, p_semest
     SELECT
       draft.id,
       draft.exam,
-      draft.phase,
+      exam_plan.phase,
       draft.assessment_method,
       draft."start",
       draft."end",
       draft.expected_participants
     FROM
-      schedule.exam_entry_draft draft
+      exams.exam_entry_draft draft
+      JOIN exams.exam_plan exam_plan ON exam_plan.id = draft.plan
     WHERE
-      draft.plan_draft = p_plan_draft
+      draft.plan = p_plan
     UNION ALL
     SELECT
       live.id,
@@ -2056,9 +2056,9 @@ CREATE OR REPLACE FUNCTION schedule.get_exam_entries(p_plan_draft uuid, p_semest
       live."end",
       NULL
     FROM
-      schedule.exam_entry live
+      exams.exam_entry live
     WHERE
-      p_plan_draft IS NULL
+      p_plan IS NULL
       AND(p_semester IS NULL
         OR live.semester = p_semester)
 ),
@@ -2118,7 +2118,7 @@ method AS(
   FROM
     modules.module_assessment_method assessment
   WHERE
-    p_plan_draft IS NOT NULL
+    p_plan IS NOT NULL
     AND assessment.module IN(
       SELECT
         exam_module.id
@@ -2148,9 +2148,9 @@ allocation AS(
         draft_room.partition_by,
         draft_room.partition_value
       FROM
-        schedule.exam_room_draft draft_room
+        exams.exam_room_draft draft_room
       WHERE
-        p_plan_draft IS NOT NULL
+        p_plan IS NOT NULL
         AND draft_room.exam_entry_draft = selected.id
       UNION ALL
       SELECT
@@ -2161,15 +2161,15 @@ allocation AS(
         live_room.partition_by,
         live_room.partition_value
       FROM
-        schedule.exam_room live_room
+        exams.exam_room live_room
       WHERE
-        p_plan_draft IS NULL
+        p_plan IS NULL
         AND live_room.exam_entry = selected.id) AS allocated
 ),
 first_examiner AS(
   SELECT
     identity.id,
-    schedule.identity_ref(IDENTITY) AS ref
+    core.identity_ref(IDENTITY) AS ref
   FROM
     core.identity IDENTITY
   WHERE
@@ -2183,7 +2183,7 @@ exam_modules AS(
   SELECT
     exam_module.exam,
     json_agg(
-      CASE WHEN p_plan_draft IS NULL THEN
+      CASE WHEN p_plan IS NULL THEN
         json_build_object('id', exam_module.id, 'title', exam_module.title, 'abbrev', exam_module.abbrev, 'ects', exam_module.ects, 'firstExaminer', first_examiner.ref)
       ELSE
         json_build_object('id', exam_module.id, 'title', exam_module.title, 'abbrev', exam_module.abbrev, 'ects', exam_module.ects, 'firstExaminer', first_examiner.ref, 'assessmentMethods', coalesce(method.methods, '{}'))
@@ -2205,7 +2205,7 @@ exam_teaching_units AS(
     JOIN schedule.module_teaching_unit module_unit ON module_unit.module = exam_module.id
     CROSS JOIN unnest(module_unit.teaching_units) AS teaching_unit
   WHERE
-    p_plan_draft IS NULL
+    p_plan IS NULL
   GROUP BY
     exam_module.exam
 ),
@@ -2218,7 +2218,7 @@ allocation_invigilators AS(
     allocation.partition_by,
     allocation.partition_value,
     -- joined directly instead of via a person CTE, which would make the planner underestimate the rooms and rescan them per appointment
-    coalesce(json_agg(schedule.identity_ref(invigilator)
+    coalesce(json_agg(core.identity_ref(invigilator)
       ORDER BY invigilator_position.position) FILTER(WHERE invigilator.id IS NOT NULL), '[]') AS invigilators
   FROM
     allocation
@@ -2237,20 +2237,20 @@ entry_rooms AS(
   SELECT
     allocation.exam_entry,
     json_agg(
-      CASE WHEN p_plan_draft IS NULL THEN
+      CASE WHEN p_plan IS NULL THEN
         json_build_object('id', room.id, 'label', room.label, 'abbrev', room.abbrev, 'invigilators', allocation.invigilators, 'partitionBy', allocation.partition_by, 'partitionValue', allocation.partition_value)
       ELSE
         json_build_object('id', room.id, 'label', room.label, 'abbrev', room.abbrev, 'invigilators', allocation.invigilators, 'partitionBy', allocation.partition_by, 'partitionValue', allocation.partition_value, 'examCapacityOpt', room.exam_capacity_opt, 'examCapacityMax', room.exam_capacity_max, 'allocatedSeats', allocation.allocated_seats, 'requiredInvigilators', allocation.required_invigilators)
       END ORDER BY room.abbrev, room.id) AS rooms
   FROM
     allocation_invigilators allocation
-    JOIN schedule.room room ON room.id = allocation.room
+    JOIN core.room room ON room.id = allocation.room
   GROUP BY
     allocation.exam_entry
 )
 SELECT
   coalesce(json_agg(
-      CASE WHEN p_plan_draft IS NULL THEN
+      CASE WHEN p_plan IS NULL THEN
         json_build_object('id', selected.id, 'start', selected."start", 'end', selected."end", 'examName', exam.name, 'assessmentMethod', selected.assessment_method, 'modules', coalesce(exam_modules.modules, '[]'), 'po', coalesce(exam_po.po, '[]'), 'rooms', coalesce(entry_rooms.rooms, '[]'), 'teachingUnits', coalesce(exam_teaching_units.teaching_units, '{}'))
       ELSE
         json_build_object('id', selected.id, 'start', selected."start", 'end', selected."end", 'examName', exam.name, 'assessmentMethod', selected.assessment_method, 'modules', coalesce(exam_modules.modules, '[]'), 'po', coalesce(exam_po.po, '[]'), 'rooms', coalesce(entry_rooms.rooms, '[]'), 'exam', selected.exam, 'phase', selected.phase, 'expectedParticipants', selected.expected_participants)
@@ -2270,13 +2270,14 @@ $$;
 -- breaking ties, and pages them by p_limit (NULL for all) and p_offset. Each
 -- appointment has all its rooms with their invigilator ids as stored and the
 -- exam's assigned active modules with their first examiner ids, which unlike
--- schedule.get_exam_entries need no PO valid today, so that past appointments
+-- exams.get_exam_entries need no PO valid today, so that past appointments
 -- keep them. People are ids only, since the client resolves them itself.
 -- Returns them as entries next to publishedAt, the last publication time of
--- the exam plan of each of their semesters with offset. published_at holds
+-- the exam plan of each of their semesters and phases with offset, keyed by
+-- `<semester>/<phase>`. published_at holds
 -- the wall time of the session time zone, which JDBC sets to the JVM's, so
 -- the cast in a session of the backend yields the instant of publication.
-CREATE OR REPLACE FUNCTION schedule.get_invigilations(p_person text, p_past boolean, p_limit integer, p_offset integer)
+CREATE OR REPLACE FUNCTION exams.get_invigilations(p_person text, p_past boolean, p_limit integer, p_offset integer)
   RETURNS json
   LANGUAGE sql
   STABLE
@@ -2290,13 +2291,13 @@ CREATE OR REPLACE FUNCTION schedule.get_invigilations(p_person text, p_past bool
       live."start",
       live."end"
     FROM
-      schedule.exam_entry live
+      exams.exam_entry live
     WHERE(live."end" <= now()) = p_past
     AND(p_person IS NULL
       OR EXISTS(
         SELECT
         FROM
-          schedule.exam_room duty
+          exams.exam_room duty
         WHERE
           duty.exam_entry = live.id
           AND p_person = ANY(duty.invigilators)))
@@ -2337,8 +2338,8 @@ entry_rooms AS(
     ORDER BY room.abbrev, room.id) AS rooms
   FROM
     selected
-    JOIN schedule.exam_room allocated ON allocated.exam_entry = selected.id
-    JOIN schedule.room room ON room.id = allocated.room
+    JOIN exams.exam_room allocated ON allocated.exam_entry = selected.id
+    JOIN core.room room ON room.id = allocated.room
   GROUP BY
     allocated.exam_entry
 )
@@ -2355,51 +2356,53 @@ SELECT
       JOIN exams.exam exam ON exam.id = selected.exam
       LEFT JOIN exam_modules ON exam_modules.exam = selected.exam
       LEFT JOIN entry_rooms ON entry_rooms.exam_entry = selected.id), '[]'),
-  -- a semester has one exam plan, which is published as a whole
+  -- a semester and phase has one exam plan, which is published as a whole
   'publishedAt', coalesce((
     SELECT
-      json_object_agg(plan.semester, plan.published_at::timestamptz)
-    FROM schedule.plan_draft plan
+      json_object_agg(exam_plan.semester || '/' || exam_plan.phase, exam_plan.published_at::timestamptz)
+    FROM exams.exam_plan exam_plan
   WHERE
-    plan.kind = 'exam'
-    AND plan.published_at IS NOT NULL
-    AND plan.semester IN(
+    exam_plan.published_at IS NOT NULL
+    AND(exam_plan.semester, exam_plan.phase) IN(
       SELECT
-        selected.semester
+        selected.semester, selected.phase
       FROM selected)), '{}'))
 $$;
 
--- Returns whether the exam appointments of an exam plan draft or their room
--- allocations differ from their published copies, including appointments that
--- were added or removed since the last publication. A row without counterpart
--- differs because its compared key is NULL on the missing side.
-CREATE OR REPLACE FUNCTION schedule.exam_plan_has_unpublished_changes(p_plan_draft uuid)
+-- Returns whether the exam appointments of an exam plan, with the plan's
+-- phase, or their room allocations differ from their published copies,
+-- including appointments that were added or removed since the last
+-- publication. A row without counterpart differs because its compared key is
+-- NULL on the missing side.
+CREATE OR REPLACE FUNCTION exams.exam_plan_has_unpublished_changes(p_plan uuid)
   RETURNS boolean
   LANGUAGE sql
   STABLE
   AS $$
   WITH draft_entry AS(
     SELECT
-      *
+      draft.*,
+      exam_plan.phase
     FROM
-      schedule.exam_entry_draft draft
+      exams.exam_entry_draft draft
+      JOIN exams.exam_plan exam_plan ON exam_plan.id = draft.plan
     WHERE
-      draft.plan_draft = p_plan_draft
+      draft.plan = p_plan
 ),
 live_entry AS(
   SELECT
     *
   FROM
-    schedule.exam_entry live
+    exams.exam_entry live
   WHERE
-    live.source_plan_draft = p_plan_draft
+    live.source_plan = p_plan
 ),
 -- materialized, otherwise the planner loops over the live room join below the full join
 draft_room AS MATERIALIZED(
   SELECT
     allocation.*
   FROM
-    schedule.exam_room_draft allocation
+    exams.exam_room_draft allocation
     JOIN draft_entry ON draft_entry.id = allocation.exam_entry_draft
 ),
 live_room AS MATERIALIZED(
@@ -2407,7 +2410,7 @@ live_room AS MATERIALIZED(
     live_entry.source_exam_entry_draft,
     allocation.*
   FROM
-    schedule.exam_room allocation
+    exams.exam_room allocation
     JOIN live_entry ON live_entry.id = allocation.exam_entry
 )
 SELECT
@@ -2435,14 +2438,14 @@ SELECT
     live_room.partition_value))
 $$;
 
--- Publishes the exam appointments of an exam plan draft with their room
--- allocations: published copies of removed drafts are deleted, those of
--- changed drafts updated and new drafts copied. Only published rows that
--- change are written or locked, so ids of published appointments stay stable.
--- The planned exams are locked against merges. Sets the publication
--- time of the plan draft and returns the number of updated plan drafts. The
--- caller locks the plan draft row.
-CREATE OR REPLACE FUNCTION schedule.publish_exam_plan(p_plan_draft uuid)
+-- Publishes the exam appointments of an exam plan with their room
+-- allocations and the plan's semester and phase: published copies of removed
+-- drafts are deleted, those of changed drafts updated and new drafts copied.
+-- Only published rows that change are written or locked, so ids of published
+-- appointments stay stable. The planned exams are locked against merges. Sets
+-- the publication time of the plan and returns the number of updated plans.
+-- The caller locks the plan row.
+CREATE OR REPLACE FUNCTION exams.publish_exam_plan(p_plan uuid)
   RETURNS integer
   LANGUAGE sql
   AS $$
@@ -2456,42 +2459,42 @@ CREATE OR REPLACE FUNCTION schedule.publish_exam_plan(p_plan_draft uuid)
       SELECT
         draft.exam
       FROM
-        schedule.exam_entry_draft draft
+        exams.exam_entry_draft draft
       WHERE
-        draft.plan_draft = p_plan_draft)
+        draft.plan = p_plan)
   ORDER BY
     exam.id
   FOR KEY SHARE;
-  DELETE FROM schedule.exam_entry live
-  WHERE live.source_plan_draft = p_plan_draft
+  DELETE FROM exams.exam_entry live
+  WHERE live.source_plan = p_plan
     AND NOT EXISTS(
       SELECT
       FROM
-        schedule.exam_entry_draft draft
+        exams.exam_entry_draft draft
       WHERE
         draft.id = live.source_exam_entry_draft
-        AND draft.plan_draft = p_plan_draft);
-  INSERT INTO schedule.exam_entry AS live(id, semester, exam, phase, assessment_method, "start", "end", source_plan_draft, source_exam_entry_draft)
+        AND draft.plan = p_plan);
+  INSERT INTO exams.exam_entry AS live(id, semester, exam, phase, assessment_method, "start", "end", source_plan, source_exam_entry_draft)
   SELECT
     gen_random_uuid(),
-    plan.semester,
+    exam_plan.semester,
     draft.exam,
-    draft.phase,
+    exam_plan.phase,
     draft.assessment_method,
     draft."start",
     draft."end",
-    plan.id,
+    exam_plan.id,
     draft.id
   FROM
-    schedule.exam_entry_draft draft
-    JOIN schedule.plan_draft plan ON plan.id = draft.plan_draft
+    exams.exam_entry_draft draft
+    JOIN exams.exam_plan exam_plan ON exam_plan.id = draft.plan
   WHERE
-    draft.plan_draft = p_plan_draft
+    draft.plan = p_plan
     -- unchanged copies are skipped, as ON CONFLICT would lock them
     AND NOT EXISTS(
       SELECT
       FROM
-        schedule.exam_entry published
+        exams.exam_entry published
       WHERE
         published.source_exam_entry_draft = draft.id
         AND(published.semester,
@@ -2499,9 +2502,9 @@ CREATE OR REPLACE FUNCTION schedule.publish_exam_plan(p_plan_draft uuid)
           published.phase,
           published.assessment_method,
           published."start",
-          published."end") IS NOT DISTINCT FROM(plan.semester,
+          published."end") IS NOT DISTINCT FROM(exam_plan.semester,
           draft.exam,
-          draft.phase,
+          exam_plan.phase,
           draft.assessment_method,
           draft."start",
           draft."end"))
@@ -2515,16 +2518,16 @@ WHERE
       assessment_method = excluded.assessment_method,
       "start" = excluded."start",
       "end" = excluded."end";
-      DELETE FROM schedule.exam_room live_room USING schedule.exam_entry live
+      DELETE FROM exams.exam_room live_room USING exams.exam_entry live
 WHERE live.id = live_room.exam_entry
-  AND live.source_plan_draft = p_plan_draft
+  AND live.source_plan = p_plan
   AND NOT EXISTS(
     SELECT
-    FROM schedule.exam_room_draft draft_room
+    FROM exams.exam_room_draft draft_room
     WHERE
       draft_room.exam_entry_draft = live.source_exam_entry_draft
       AND draft_room.room = live_room.room);
-INSERT INTO schedule.exam_room AS live_room(exam_entry, room, invigilators, partition_by, partition_value)
+INSERT INTO exams.exam_room AS live_room(exam_entry, room, invigilators, partition_by, partition_value)
 SELECT
   live.id,
   draft_room.room,
@@ -2532,10 +2535,10 @@ SELECT
   draft_room.partition_by,
   draft_room.partition_value
 FROM
-  schedule.exam_room_draft draft_room
-  JOIN schedule.exam_entry live ON live.source_exam_entry_draft = draft_room.exam_entry_draft
+  exams.exam_room_draft draft_room
+  JOIN exams.exam_entry live ON live.source_exam_entry_draft = draft_room.exam_entry_draft
 WHERE
-  live.source_plan_draft = p_plan_draft
+  live.source_plan = p_plan
   -- unchanged allocations are skipped, as ON CONFLICT would lock them
 EXCEPT
 SELECT
@@ -2545,10 +2548,10 @@ SELECT
   published_room.partition_by,
   published_room.partition_value
 FROM
-  schedule.exam_room published_room
-  JOIN schedule.exam_entry live ON live.id = published_room.exam_entry
+  exams.exam_room published_room
+  JOIN exams.exam_entry live ON live.id = published_room.exam_entry
 WHERE
-  live.source_plan_draft = p_plan_draft
+  live.source_plan = p_plan
 ON CONFLICT(exam_entry,
   room)
   DO UPDATE SET
@@ -2556,11 +2559,11 @@ ON CONFLICT(exam_entry,
     partition_by = excluded.partition_by,
     partition_value = excluded.partition_value;
     UPDATE
-      schedule.plan_draft
+      exams.exam_plan
     SET
       published_at = LOCALTIMESTAMP
     WHERE
-      id = p_plan_draft
+      id = p_plan
     RETURNING
       1;
 $$;

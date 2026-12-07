@@ -83,8 +83,8 @@ final class ExamRepository @Inject() (
       lock(Set(id)).flatMap { found =>
         if !found then DBIO.successful(None)
         else
-          sql"""SELECT EXISTS (SELECT FROM schedule.exam_entry_draft WHERE exam = ${id.toString}::uuid)
-                    OR EXISTS (SELECT FROM schedule.exam_entry WHERE exam = ${id.toString}::uuid)
+          sql"""SELECT EXISTS (SELECT FROM exams.exam_entry_draft WHERE exam = ${id.toString}::uuid)
+                    OR EXISTS (SELECT FROM exams.exam_entry WHERE exam = ${id.toString}::uuid)
                     OR EXISTS (SELECT FROM exams.exam_list_entry WHERE exams @> ${Json.arr(Json.obj("exam" -> id))})"""
             .as[Boolean]
             .head
@@ -96,20 +96,41 @@ final class ExamRepository @Inject() (
     )
 
   /**
-   * Merges the sources into the target, see `exams.merge_exams`, or returns `None` if an exam does not exist. The
-   * modules of the sources are locked after the exams, so that a module sync cannot take their own exams while their
-   * assignments are copied to the target.
+   * Merges the sources into the target, see `exams.merge_exams`, or returns `None` if an exam does not exist. Fails
+   * with a [[ExamPlanRepository.ConflictException]] if an appointment or published copy of a closed exam plan references
+   * a source. After the exams, it takes the [[ExamPlanRepository.closeLock]] shared, so it waits for a concurrent close
+   * and then sees the closed plan, or completes before the close. The modules of the sources are locked after the
+   * exams, so that a module sync cannot take their own exams while their assignments are copied to the target.
    */
   def merge(target: UUID, sources: Set[UUID], name: String): Future[Option[JsValue]] =
     db.run(
       lock(sources + target).flatMap { found =>
         if !found then DBIO.successful(None)
         else
-          lockModules(_.id.in(assignments.filter(_.exam.inSet(sources)).map(_.module))) >>
-            sql"SELECT exams.merge_exams(${target.toString}::uuid, ${sources.toList}::uuid[], $name)"
-              .as[Option[String]] >> get(target).map(Some(_))
+          sql"SELECT pg_advisory_xact_lock_shared(hashtextextended(${ExamPlanRepository.closeLock}, 0))"
+            .as[String] >> closedPlans(sources).flatMap(closed =>
+            if closed.nonEmpty then
+              DBIO.failed(
+                ExamPlanRepository.ConflictException(
+                  s"sources are referenced by closed exam plans: ${closed.mkString(", ")}"
+                )
+              )
+            else
+              lockModules(_.id.in(assignments.filter(_.exam.inSet(sources)).map(_.module))) >>
+                sql"SELECT exams.merge_exams(${target.toString}::uuid, ${sources.toList}::uuid[], $name)"
+                  .as[Option[String]] >> get(target).map(Some(_))
+          )
       }.transactionally
     )
+
+  /** Semester and phase of the closed exam plans whose appointments or published copies reference the exams. */
+  private def closedPlans(exams: Set[UUID]): DBIO[Vector[String]] =
+    sql"""SELECT exam_plan.semester || ' ' || exam_plan.phase
+          FROM exams.exam_plan exam_plan
+          WHERE exam_plan.closed_at IS NOT NULL
+            AND (EXISTS (SELECT FROM exams.exam_entry_draft draft WHERE draft.plan = exam_plan.id AND draft.exam = ANY (${exams.toList}::uuid[]))
+              OR EXISTS (SELECT FROM exams.exam_entry live WHERE live.source_plan = exam_plan.id AND live.exam = ANY (${exams.toList}::uuid[])))
+          ORDER BY exam_plan.semester, exam_plan.phase""".as[String]
 
   /**
    * Fails unless all modules exist and have own exams. The rows are locked before the check, so that module syncs,

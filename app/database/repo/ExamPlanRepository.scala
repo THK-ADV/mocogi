@@ -1,4 +1,4 @@
-package database.repo.schedule
+package database.repo
 
 import java.sql.Timestamp
 import java.time.Instant
@@ -9,12 +9,14 @@ import javax.inject.Singleton
 
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.util.Random
 
 import database.table.core.AssessmentMethodTable
 import database.table.core.IdentityTable
-import database.table.schedule.*
-import models.schedule.*
-import models.Semester
+import database.table.core.RoomTable
+import database.table.ExamEntryDraftTable
+import database.table.ExamPlanTable
+import models.*
 import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
 import play.api.libs.json.JsValue
@@ -23,15 +25,15 @@ import slick.jdbc.GetResult
 import slick.jdbc.JdbcProfile
 
 /**
- * Exam plan drafts, their appointments and the published copies. Writes lock the plan draft row, which serializes
- * them with publication. Unlike schedule plans, exam plans stay editable after publication.
+ * Exam plans, their appointments and the published copies. Writes lock the plan row, which serializes them with
+ * publication and closing, and fail with a [[ExamPlanRepository.ConflictException]] on a closed plan. Unlike schedule
+ * plans, exam plans stay editable after publication until they are closed.
  */
 @Singleton
 final class ExamPlanRepository @Inject() (
     val dbConfigProvider: DatabaseConfigProvider,
     implicit val ctx: ExecutionContext
 ) extends HasDatabaseConfigProvider[JdbcProfile] {
-  import database.table.given_BaseColumnType_PlanDraftKind
   import database.MyPostgresProfile.MyAPI.getJson
   import database.MyPostgresProfile.MyAPI.setJson
   import database.MyPostgresProfile.MyAPI.setStringArray
@@ -40,82 +42,86 @@ final class ExamPlanRepository @Inject() (
   import database.MyPostgresProfile.MyAPI.PgArrayPositionedResult
   import profile.api.*
 
-  private val planDrafts  = TableQuery[PlanDraftTable]
+  private val plans       = TableQuery[ExamPlanTable]
   private val entryDrafts = TableQuery[ExamEntryDraftTable]
 
-  /** Exam plan drafts, optionally only the one of the semester. */
-  def all(semester: Option[String]): Future[Seq[PlanDraft]] =
-    db.run(planDrafts.filter(_.kind === PlanDraftKind.Exam).filterOpt(semester)(_.semester === _).result)
-
-  /** The exam plan draft with its semester and whether it differs from its published copies. */
-  def get(id: UUID): Future[Option[(PlanDraft, Semester, Boolean)]] =
+  /** Exam plans sorted chronologically by semester and then by phase, optionally only those of the semester. */
+  def all(semester: Option[String]): Future[Seq[ExamPlan]] =
     db.run(
-      planDrafts.filter(d => d.id === id && d.kind === PlanDraftKind.Exam).result.headOption.flatMap {
+      plans
+        .filterOpt(semester)(_.semester === _)
+        .sortBy(p => (p.semester.substring(5), p.semester, p.phase))
+        .result
+    )
+
+  /** The exam plan with its semester and whether it differs from its published copies. */
+  def get(id: UUID): Future[Option[(ExamPlan, Semester, Boolean)]] =
+    db.run(
+      plans.filter(_.id === id).result.headOption.flatMap {
         case Some(plan) => hasUnpublishedChanges(id).map(c => Some((plan, Semester(plan.semester), c)))
         case None       => DBIO.successful(None)
       }
     )
 
-  /** Creates the exam plan draft of the semester, failing if one already exists. */
-  def create(p: PlanDraftProtocol): Future[Unit] = {
-    val now = LocalDateTime.now()
-    run(require(p.semester.matches("(sose|wise)_\\d{4}"), s"invalid semester ${p.semester}")) {
-      for {
-        exists <- planDrafts.filter(d => d.kind === PlanDraftKind.Exam && d.semester === p.semester).exists.result
-        _      <-
-          if exists then DBIO.failed(new IllegalArgumentException("exam plan already exists for semester"))
-          else planDrafts += PlanDraft(UUID.randomUUID(), PlanDraftKind.Exam, p.semester, now, now, None)
-      } yield ()
+  /** Creates the exam plan of the semester and phase, failing if it already exists, even if created concurrently. */
+  def create(p: ExamPlanProtocol): Future[ExamPlan] = {
+    val now  = LocalDateTime.now()
+    val plan = ExamPlan(UUID.randomUUID(), p.semester, p.phase, now, now, None, None)
+    val at   = Timestamp.valueOf(now)
+    run(ExamPlanProtocol.validate(p)) {
+      sqlu"""INSERT INTO exams.exam_plan (id, semester, phase, created_at, updated_at)
+             VALUES (${plan.id.toString}::uuid, ${p.semester}, ${p.phase}, $at, $at)
+             ON CONFLICT (semester, phase) DO NOTHING""".flatMap(inserted =>
+        if inserted == 1 then DBIO.successful(plan)
+        else DBIO.failed(IllegalArgumentException("exam plan already exists for semester and phase"))
+      )
     }
   }
 
-  /** Deletes the exam plan draft with its appointments and returns `false` if it was ever published. */
-  def delete(id: UUID): Future[Boolean] = {
+  /** Deletes the exam plan with its appointments unless it was ever published. */
+  def delete(id: UUID): Future[Unit] = {
     val query = examPlan(id, lock = true).flatMap(plan =>
-      if plan.publishedAt.nonEmpty then DBIO.successful(false)
-      else planDrafts.filter(_.id === id).delete.map(_ => true)
+      if plan.publishedAt.nonEmpty then conflict("a published exam plan cannot be deleted")
+      else plans.filter(_.id === id).delete.map(_ => ())
     )
     db.run(query.transactionally)
   }
 
-  /** Planning pool selected by the configuration, see `exams.exam_pool`. */
-  def pool(c: ExamPoolConfig): Future[JsValue] =
+  /** Planning pool of the exam plan selected by the configuration, see `exams.exam_pool`. */
+  def pool(plan: UUID, c: ExamPoolConfig): Future[JsValue] =
     run(ExamPoolConfig.validate(c)) {
-      knownMethods(c) >>
-        sql"""SELECT exams.exam_pool(${c.semester}, ${c.phases}::text[], ${c.assessmentMethods}::text[])"""
+      examPlan(plan, lock = false) >> knownMethods(c) >>
+        sql"""SELECT exams.exam_pool(${plan.toString}::uuid, ${c.phases}::text[], ${c.assessmentMethods}::text[])"""
           .as[JsValue]
           .head
     }
 
-  /** Shared pool configuration of the exam plan draft, the default one if none is stored. */
-  def poolConfig(planDraft: UUID): Future[ExamPoolConfig] =
-    db.run(examPlan(planDraft, lock = false).flatMap(storedConfig))
+  /** Shared pool configuration of the exam plan, the default one if none is stored. */
+  def poolConfig(plan: UUID): Future[ExamPoolConfig] =
+    db.run(examPlan(plan, lock = false).flatMap(storedConfig))
 
   /**
-   * Stores the pool configuration of the exam plan draft if it changes. The semester must be the plan's one and the
-   * available invigilators persons. Existing invigilators are kept.
+   * Stores the pool configuration of the exam plan if it changes. The available invigilators must be persons. Existing
+   * invigilators are kept.
    */
-  def setPoolConfig(planDraft: UUID, c: ExamPoolConfig): Future[ExamPoolConfig] =
+  def setPoolConfig(planId: UUID, c: ExamPoolConfig): Future[ExamPoolConfig] =
     run(ExamPoolConfig.validate(c)) {
       for {
-        plan <- examPlan(planDraft, lock = true)
-        _    <-
-          if c.semester == plan.semester then DBIO.unit
-          else DBIO.failed(new IllegalArgumentException(s"semester must be ${plan.semester}"))
+        plan    <- examPlan(planId, lock = true)
         _       <- knownMethods(c)
         _       <- persons("available invigilators must be persons", c.availableInvigilators)
         current <- storedConfig(plan)
         _       <-
           if current == c then DBIO.successful(0)
-          else sqlu"""INSERT INTO schedule.exam_pool_config (plan_draft, config)
-                    VALUES (${planDraft.toString}::uuid, ${Json.toJson(c)})
-                    ON CONFLICT (plan_draft) DO UPDATE SET config = excluded.config"""
+          else sqlu"""INSERT INTO exams.exam_pool_config (plan, config)
+                    VALUES (${planId.toString}::uuid, ${Json.toJson(c)})
+                    ON CONFLICT (plan) DO UPDATE SET config = excluded.config"""
       } yield c
     }
 
-  /** Appointments of the exam plan draft, optionally only those overlapping the interval. */
-  def drafts(planDraft: UUID, interval: Option[(Instant, Instant)]): Future[JsValue] =
-    db.run(examPlan(planDraft, lock = false) >> entries(Some(planDraft), None, None, interval))
+  /** Appointments of the exam plan, optionally only those overlapping the interval. */
+  def drafts(plan: UUID, interval: Option[(Instant, Instant)]): Future[JsValue] =
+    db.run(examPlan(plan, lock = false) >> entries(Some(plan), None, None, interval))
 
   /** Published appointments of the semester and/or overlapping the interval, without the planning figures. */
   def published(semester: Option[String], interval: Option[(Instant, Instant)]): Future[JsValue] =
@@ -123,10 +129,10 @@ final class ExamPlanRepository @Inject() (
 
   /**
    * Page of the published appointments with the publication times of their exam plans as JSON text, passed through
-   * unparsed, see `schedule.get_invigilations`.
+   * unparsed, see `exams.get_invigilations`.
    */
   def invigilations(person: Option[String], past: Boolean, limit: Option[Int], offset: Int): Future[String] =
-    db.run(sql"SELECT schedule.get_invigilations($person, $past, $limit, $offset)".as[String].head)
+    db.run(sql"SELECT exams.get_invigilations($person, $past, $limit, $offset)".as[String].head)
 
   /**
    * Creates appointments of existing exams. The exams are locked against merges and deletions, which would otherwise
@@ -134,15 +140,15 @@ final class ExamPlanRepository @Inject() (
    *
    * @return the created appointments
    */
-  def createEntries(planDraft: UUID, requests: List[ExamEntryCreate]): Future[JsValue] = {
+  def createEntries(plan: UUID, requests: List[ExamEntryCreate]): Future[JsValue] = {
     val ids   = requests.map(_ => UUID.randomUUID())
     val exams = requests.map(_.exam).distinct
     run {
       require(requests.nonEmpty, "at least one exam entry is required")
-      requests.foreach(ExamEntryCreate.validate)
+      requests.foreach(r => ExamEntryUpdate.validate(r.start, r.end, r.expectedParticipants))
     } {
       for {
-        _     <- examPlan(planDraft, lock = true)
+        _     <- examPlan(plan, lock = true)
         known <- sql"SELECT id::text FROM exams.exam WHERE id = ANY ($exams) ORDER BY id FOR KEY SHARE"
           .as[String]
           .map(_.map(UUID.fromString))
@@ -150,22 +156,20 @@ final class ExamPlanRepository @Inject() (
         _ <- knownAssessmentMethods(requests.map(_.assessmentMethod))
         _ <- entryDrafts ++= ids
           .zip(requests)
-          .map((id, r) =>
-            (id, planDraft, r.exam, r.phase, r.start, r.end, r.expectedParticipants, Some(r.assessmentMethod))
-          )
-        _    <- touch(planDraft)
-        json <- entries(Some(planDraft), None, Some(ids), None)
+          .map((id, r) => (id, plan, r.exam, r.start, r.end, r.expectedParticipants, Some(r.assessmentMethod)))
+        _    <- touch(plan)
+        json <- entries(Some(plan), None, Some(ids), None)
       } yield json
     }
   }
 
   /** Replaces times, expected participants and assessment method if they change, keeping the rooms. */
-  def updateEntry(planDraft: UUID, entry: UUID, u: ExamEntryUpdate): Future[JsValue] = {
-    val fields = entryOf(planDraft, entry).map(e => (e.start, e.end, e.expectedParticipants, e.assessmentMethod))
+  def updateEntry(plan: UUID, entry: UUID, u: ExamEntryUpdate): Future[JsValue] = {
+    val fields = entryOf(plan, entry).map(e => (e.start, e.end, e.expectedParticipants, e.assessmentMethod))
     val values = (u.start, u.end, u.expectedParticipants, u.assessmentMethod)
     run(ExamEntryUpdate.validate(u.start, u.end, u.expectedParticipants)) {
       for {
-        _       <- examPlan(planDraft, lock = true)
+        _       <- examPlan(plan, lock = true)
         current <- fields.result.headOption.flatMap {
           case Some(current) => DBIO.successful(current)
           case None          => DBIO.failed(new NoSuchElementException("exam entry not found"))
@@ -174,8 +178,8 @@ final class ExamPlanRepository @Inject() (
           if u.assessmentMethod.isDefined || current._4.isEmpty then DBIO.unit
           else DBIO.failed(new IllegalArgumentException("assessmentMethod must not be cleared"))
         _    <- knownAssessmentMethods(u.assessmentMethod.toList)
-        _    <- if current == values then DBIO.unit else fields.update(values) >> touch(planDraft)
-        json <- single(planDraft, entry)
+        _    <- if current == values then DBIO.unit else fields.update(values) >> touch(plan)
+        json <- single(plan, entry)
       } yield json
     }
   }
@@ -184,7 +188,7 @@ final class ExamPlanRepository @Inject() (
    * Replaces the room allocations of the appointment. Invigilators are stored as a sorted set of person ids, which must
    * not exceed a known `requiredInvigilators`. The partition is trimmed and must be given completely or not at all.
    */
-  def setRooms(planDraft: UUID, entry: UUID, rooms: List[ExamRoomAllocation]): Future[JsValue] = {
+  def setRooms(plan: UUID, entry: UUID, rooms: List[ExamRoomAllocation]): Future[JsValue] = {
     val allocations = rooms.map(r =>
       r.copy(
         invigilators = r.invigilators.distinct.sorted,
@@ -215,44 +219,44 @@ final class ExamPlanRepository @Inject() (
       )
     } {
       for {
-        _       <- examPlan(planDraft, lock = true)
-        exists  <- entryOf(planDraft, entry).exists.result
+        _       <- examPlan(plan, lock = true)
+        exists  <- entryOf(plan, entry).exists.result
         _       <- if exists then DBIO.successful(()) else DBIO.failed(new NoSuchElementException("exam entry not found"))
         known   <- TableQuery[RoomTable].filter(_.id.inSet(roomIds)).map(_.id).result
         _       <- missing("unknown rooms", roomIds.filterNot(known.toSet))
         _       <- persons("invigilators must be persons", invigilators)
-        changed <- sql"SELECT schedule.set_exam_room_drafts(${entry.toString}::uuid, ${Json.toJson(allocations)})"
+        changed <- sql"SELECT exams.set_exam_room_drafts(${entry.toString}::uuid, ${Json.toJson(allocations)})"
           .as[Boolean]
           .head
-        _    <- if changed then touch(planDraft) else DBIO.unit
-        json <- single(planDraft, entry)
+        _    <- if changed then touch(plan) else DBIO.unit
+        json <- single(plan, entry)
       } yield json
     }
   }
 
   /**
-   * Fills the open known demand of the selected rooms of the exam plan draft with active persons of the available
+   * Fills the open known demand of the selected rooms of the exam plan with active persons of the available
    * invigilators of its pool configuration, see [[InvigilationDuty.assign]]. Writes only the rooms that change.
    *
    * @return
    *   all appointments of the plan
    */
-  def assignInvigilators(planDraft: UUID, selected: Set[InvigilationDutyRef]): Future[JsValue] = {
+  def assignInvigilators(plan: UUID, selected: Set[InvigilationDutyRef]): Future[JsValue] = {
     val query = for {
-      plan       <- examPlan(planDraft, lock = true)
-      config     <- storedConfig(plan)
+      current    <- examPlan(plan, lock = true)
+      config     <- storedConfig(current)
       candidates <- TableQuery[IdentityTable]
         .filter(i => i.id.inSet(config.availableInvigilators) && i.isPerson && i.isActive)
-        .sortBy(_.id)
         .map(_.id)
         .result
+        .map(Random.shuffle(_))
       duties <-
         if candidates.isEmpty then DBIO.successful(Vector.empty)
         else
           sql"""SELECT draft.id::text, draft_room.room::text, draft."start", draft."end", draft_room.required_invigilators, draft_room.invigilators
-                   FROM schedule.exam_entry_draft draft
-                   JOIN schedule.exam_room_draft draft_room ON draft_room.exam_entry_draft = draft.id
-                   WHERE draft.plan_draft = ${planDraft.toString}::uuid
+                   FROM exams.exam_entry_draft draft
+                   JOIN exams.exam_room_draft draft_room ON draft_room.exam_entry_draft = draft.id
+                   WHERE draft.plan = ${plan.toString}::uuid
                    ORDER BY draft."start", draft.id, draft_room.room""".as[InvigilationDuty]
       changed = InvigilationDuty.assign(duties, candidates, selected)
       _ <-
@@ -262,50 +266,67 @@ final class ExamPlanRepository @Inject() (
             Json.toJson(
               changed.map(d => Json.obj("entry" -> d.entry, "room" -> d.room, "invigilators" -> d.invigilators))
             )
-          sqlu"""UPDATE schedule.exam_room_draft draft_room
+          sqlu"""UPDATE exams.exam_room_draft draft_room
                  SET invigilators = assignment.invigilators
                  FROM jsonb_to_recordset($assignments) AS assignment(entry uuid, room uuid, invigilators text[])
                  WHERE draft_room.exam_entry_draft = assignment.entry AND draft_room.room = assignment.room""" >>
-            touch(planDraft)
+            touch(plan)
         }
-      json <- entries(Some(planDraft), None, None, None)
+      json <- entries(Some(plan), None, None, None)
     } yield json
     db.run(query.transactionally)
   }
 
   /** Deletes the appointment with its rooms and returns `false` if it does not exist. */
-  def deleteEntry(planDraft: UUID, entry: UUID): Future[Boolean] = {
+  def deleteEntry(plan: UUID, entry: UUID): Future[Boolean] = {
     val query = for {
-      _     <- examPlan(planDraft, lock = true)
-      count <- entryOf(planDraft, entry).delete
-      _     <- if count == 1 then touch(planDraft) else DBIO.successful(0)
+      _     <- examPlan(plan, lock = true)
+      count <- entryOf(plan, entry).delete
+      _     <- if count == 1 then touch(plan) else DBIO.successful(0)
     } yield count == 1
     db.run(query.transactionally)
   }
 
-  /** Publishes the exam plan draft, see `schedule.publish_exam_plan`. An empty draft removes its published copies. */
-  def publish(planDraft: UUID): Future[Unit] = {
-    val query = examPlan(planDraft, lock = true) >>
-      sql"SELECT schedule.publish_exam_plan(${planDraft.toString}::uuid)".as[Int].head.map(_ => ())
+  /** Publishes the exam plan, see `exams.publish_exam_plan`. An empty plan removes its published copies. */
+  def publish(plan: UUID): Future[Unit] = {
+    val query = examPlan(plan, lock = true) >>
+      sql"SELECT exams.publish_exam_plan(${plan.toString}::uuid)".as[Int].head.map(_ => ())
     db.run(query.transactionally)
   }
 
-  /** Compares the contents of the exam plan draft with its published copies. */
-  private def hasUnpublishedChanges(planDraft: UUID): DBIO[Boolean] =
-    sql"SELECT schedule.exam_plan_has_unpublished_changes(${planDraft.toString}::uuid)".as[Boolean].head
+  /**
+   * Closes the exam plan, which is final, unless it has unpublished changes. It takes the
+   * [[ExamPlanRepository.closeLock]] exclusively, so that a concurrent merge of exams either completes before or sees
+   * the closed plan.
+   */
+  def close(plan: UUID): Future[Unit] = {
+    val query = for {
+      _       <- examPlan(plan, lock = true)
+      _       <- sql"SELECT pg_advisory_xact_lock(hashtextextended(${ExamPlanRepository.closeLock}, 0))".as[String]
+      changes <- hasUnpublishedChanges(plan)
+      _       <-
+        if changes then conflict("an exam plan with unpublished changes cannot be closed")
+        else plans.filter(_.id === plan).map(_.closedAt).update(Some(LocalDateTime.now()))
+    } yield ()
+    db.run(query.transactionally)
+  }
+
+  /** Compares the contents of the exam plan with its published copies. */
+  private def hasUnpublishedChanges(plan: UUID): DBIO[Boolean] =
+    sql"SELECT exams.exam_plan_has_unpublished_changes(${plan.toString}::uuid)".as[Boolean].head
 
   /** Runs the validation and then the action in one transaction, failing the future if either throws. */
   private def run[A](validate: => Unit)(action: DBIO[A]): Future[A] =
     Future(validate).flatMap(_ => db.run(action.transactionally))
 
-  private def entryOf(planDraft: UUID, entry: UUID) =
-    entryDrafts.filter(e => e.id === entry && e.planDraft === planDraft)
+  private def entryOf(plan: UUID, entry: UUID) =
+    entryDrafts.filter(e => e.id === entry && e.plan === plan)
 
-  private def storedConfig(plan: PlanDraft): DBIO[ExamPoolConfig] =
-    sql"SELECT config FROM schedule.exam_pool_config WHERE plan_draft = ${plan.id.toString}::uuid"
+  private def storedConfig(plan: ExamPlan): DBIO[ExamPoolConfig] =
+    sql"SELECT config FROM exams.exam_pool_config WHERE plan = ${plan.id.toString}::uuid"
       .as[JsValue]
       .headOption
-      .map(_.fold(ExamPoolConfig.default(plan.semester))(_.as[ExamPoolConfig]))
+      .map(_.fold(ExamPoolConfig.default(plan.phase))(_.as[ExamPoolConfig]))
 
   private def knownMethods(c: ExamPoolConfig): DBIO[Unit] = knownAssessmentMethods(c.assessmentMethods)
 
@@ -338,33 +359,47 @@ final class ExamPlanRepository @Inject() (
     if ids.isEmpty then DBIO.successful(())
     else DBIO.failed(new IllegalArgumentException(s"$message: ${ids.mkString(", ")}"))
 
-  /** Returns the exam plan draft, locking its row if requested. */
-  private def examPlan(id: UUID, lock: Boolean): DBIO[PlanDraft] = {
-    val query = planDrafts.filter(_.id === id)
+  private def conflict(message: String): DBIO[Nothing] = DBIO.failed(ExamPlanRepository.ConflictException(message))
+
+  /** Returns the exam plan. Locking its row for a write fails on a closed plan. */
+  private def examPlan(id: UUID, lock: Boolean): DBIO[ExamPlan] = {
+    val query = plans.filter(_.id === id)
     (if lock then query.forUpdate else query).result.headOption.flatMap {
-      case Some(plan) if plan.kind == PlanDraftKind.Exam => DBIO.successful(plan)
-      case Some(_)                                       => DBIO.failed(new IllegalArgumentException("plan draft is not an exam plan"))
-      case None                                          => DBIO.failed(new NoSuchElementException("plan draft not found"))
+      case Some(plan) if lock && plan.closedAt.nonEmpty => conflict("exam plan is closed")
+      case Some(plan)                                   => DBIO.successful(plan)
+      case None                                         => DBIO.failed(new NoSuchElementException("exam plan not found"))
     }
   }
 
-  private def touch(planDraft: UUID): DBIO[Int] =
-    planDrafts.filter(_.id === planDraft).map(_.updatedAt).update(LocalDateTime.now())
+  private def touch(plan: UUID): DBIO[Int] =
+    plans.filter(_.id === plan).map(_.updatedAt).update(LocalDateTime.now())
 
-  /** Appointments matching all defined filters, see `schedule.get_exam_entries`. */
+  /** Appointments matching all defined filters, see `exams.get_exam_entries`. */
   private def entries(
-      planDraft: Option[UUID],
+      plan: Option[UUID],
       semester: Option[String],
       ids: Option[List[UUID]],
       interval: Option[(Instant, Instant)]
   ): DBIO[JsValue] = {
     val from = interval.map(i => Timestamp.from(i._1))
     val to   = interval.map(i => Timestamp.from(i._2))
-    sql"""SELECT schedule.get_exam_entries(${planDraft.map(_.toString)}::uuid, $semester, $ids::uuid[], $from::timestamptz, $to::timestamptz)"""
+    sql"""SELECT exams.get_exam_entries(${plan.map(_.toString)}::uuid, $semester, $ids::uuid[], $from::timestamptz, $to::timestamptz)"""
       .as[JsValue]
       .head
   }
 
-  private def single(planDraft: UUID, entry: UUID): DBIO[JsValue] =
-    entries(Some(planDraft), None, Some(List(entry)), None).map(json => (json \ 0).get)
+  private def single(plan: UUID, entry: UUID): DBIO[JsValue] =
+    entries(Some(plan), None, Some(List(entry)), None).map(json => (json \ 0).get)
+}
+
+object ExamPlanRepository {
+
+  /** A write that conflicts with the state of the exam plan, e.g. on a closed one. */
+  final class ConflictException(message: String) extends RuntimeException(message)
+
+  /**
+   * Advisory lock key that serializes closing exam plans with merging exams. Locking the exams of a plan instead misses
+   * exams that a concurrent merge repoints the plan's appointments to while the lock waits.
+   */
+  val closeLock = "exams.exam_plan.close"
 }

@@ -176,10 +176,10 @@ final class MergeExamsSpec extends ExamFixtures {
       _       <- fixtures
       _       <- publishExamPlan(plan)
       _       <- merge("Klausur")
-      planned <- sql"""SELECT exam::text FROM schedule.exam_entry_draft
-                       WHERE plan_draft = ${plan.toString}::uuid ORDER BY "start"""".as[String]
-      live <- sql"""SELECT exam::text FROM schedule.exam_entry
-                    WHERE source_plan_draft = ${plan.toString}::uuid ORDER BY "start"""".as[String]
+      planned <- sql"""SELECT exam::text FROM exams.exam_entry_draft
+                       WHERE plan = ${plan.toString}::uuid ORDER BY "start"""".as[String]
+      live <- sql"""SELECT exam::text FROM exams.exam_entry
+                    WHERE source_plan = ${plan.toString}::uuid ORDER BY "start"""".as[String]
       pending <- hasUnpublishedChanges(plan)
     } yield (planned, live, pending))
 

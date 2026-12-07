@@ -10,6 +10,7 @@ import scala.concurrent.Future
 import auth.AuthorizationAction
 import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
+import database.repo.ExamPlanRepository
 import database.repo.ExamRepository
 import database.repo.PermissionRepository
 import permission.ExamPlanningCheck
@@ -80,6 +81,7 @@ final class ExamController @Inject() (
             repo
               .merge(m.target, m.sources.toSet, n)
               .map(_.fold(NotFound(Json.obj("message" -> "exam not found")))(Ok(_)))
+              .recover { case e: ExamPlanRepository.ConflictException => Conflict(Json.obj("message" -> e.getMessage)) }
         )
     }
 

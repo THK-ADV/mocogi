@@ -23,11 +23,11 @@ final class ExamListConfigSpec extends AnyFunSuite with Matchers {
   private val config = ExamListConfig(
     semester = "wise_2026",
     date = Some(LocalDate.of(2026, 10, 1)),
-    examPhases = List("wise_1", "off_wise"),
+    examPhases = List("wise_1", "lecture_free"),
     excludeGenericModules = true,
     excludedModuleIds = List(moduleA),
     excludedExams = List(ExamRef(moduleA, single), ExamRef(moduleA, klausur)),
-    registrationPeriods = Map("wise_1" -> DateRange(Some(start), Some(end)), "off_wise" -> DateRange(None, None)),
+    registrationPeriods = Map("wise_1" -> DateRange(Some(start), Some(end)), "lecture_free" -> DateRange(None, None)),
     registrationOverrides = List(RegistrationOverride(moduleA, klausur, "wise_1", Some(start), None))
   )
 
@@ -41,7 +41,7 @@ final class ExamListConfigSpec extends AnyFunSuite with Matchers {
     val orphaned = config.copy(
       excludedModuleIds = List(unknown),
       excludedExams = List(ExamRef(unknown, single)),
-      registrationOverrides = List(RegistrationOverride(unknown, single, "off_wise", None, Some(end)))
+      registrationOverrides = List(RegistrationOverride(unknown, single, "lecture_free", None, Some(end)))
     )
 
     ExamListConfig.errors(config) shouldBe Nil
@@ -57,21 +57,21 @@ final class ExamListConfigSpec extends AnyFunSuite with Matchers {
     val c = config.copy(
       examPhases = List("wise_1", "none", "winter"),
       registrationPeriods = Map("none" -> DateRange(None, None)),
-      registrationOverrides = List(overrideOf(single, "wise_2"))
+      registrationOverrides = List(overrideOf(single, "wise_3"))
     )
 
     ExamListConfig.errors(c) shouldBe List(
       "unknown exam phase none",
       "unknown exam phase winter",
       "unknown exam phase none of a registration period",
-      s"${label(single, "wise_2")} has an unknown phase"
+      s"${label(single, "wise_3")} has an unknown phase"
     )
   }
 
   test("reversed periods and overrides are rejected, a single-day range is allowed") {
     val c = config.copy(
       registrationPeriods =
-        Map("wise_1" -> DateRange(Some(end), Some(start)), "off_wise" -> DateRange(Some(end), Some(end))),
+        Map("wise_1" -> DateRange(Some(end), Some(start)), "lecture_free" -> DateRange(Some(end), Some(end))),
       registrationOverrides = List(overrideOf(klausur, s = end, e = start), overrideOf(single, s = start, e = start))
     )
 
@@ -91,7 +91,7 @@ final class ExamListConfigSpec extends AnyFunSuite with Matchers {
 
   test("overrides of the same module and phase for different exams are no duplicates") {
     val c = config.copy(registrationOverrides =
-      List(overrideOf(single), overrideOf(klausur), overrideOf(project), overrideOf(single, "off_wise"))
+      List(overrideOf(single), overrideOf(klausur), overrideOf(project), overrideOf(single, "lecture_free"))
     )
 
     ExamListConfig.errors(c) shouldBe Nil
@@ -118,7 +118,7 @@ final class ExamListConfigSpec extends AnyFunSuite with Matchers {
   test("JSON writes missing options as null and reads null back to None") {
     val json = Json.toJson(config)
 
-    (json \ "registrationPeriods" \ "off_wise").get shouldBe Json.obj("start" -> JsNull, "end" -> JsNull)
+    (json \ "registrationPeriods" \ "lecture_free").get shouldBe Json.obj("start" -> JsNull, "end" -> JsNull)
     (json \ "registrationOverrides" \ 0 \ "end").get shouldBe JsNull
     (json \ "excludedExams" \ 0 \ "exam").get shouldBe JsString(single.toString)
     json.as[ExamListConfig] shouldBe config

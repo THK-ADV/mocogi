@@ -1,20 +1,25 @@
 # Exam Phase
-exam_phase.label.wise_1=Winter Semester Period 1 (Jan.-Apr.)
-exam_phase.label.sose_1=Summer Semester Period 1 (Jul.)
-exam_phase.label.sose_2=Summer Semester Period 2 (Sep./Oct.)
-exam_phase.label.off_schedule=Outside Exam Weeks
+exam_phase.label.wise_1=Winter Semester Period 1 (Nov.)
+exam_phase.label.wise_2=Winter Semester Period 2 (Feb.)
+exam_phase.label.sose_1=Summer Semester Period 1 (May)
+exam_phase.label.sose_2=Summer Semester Period 2 (Jul.)
+exam_phase.label.sose_3=Summer Semester Period 3 (Sep.)
+exam_phase.label.lecture_free=Lecture-Free Period
+exam_phase.label.in_course=During the Course
 exam_phase.label.off_wise=Outside Winter Semester
 exam_phase.label.off_sose=Outside Summer Semester
+exam_phase.label.off_schedule=Outside Exam Weeks
 exam_phase.label.none=TBA
-exam_phase.short.wise_1=WiSe
-exam_phase.short.sose=SoSe
-exam_phase.short.wise=Wise
+exam_phase.short.wise_1=WiSe 1
+exam_phase.short.wise_2=WiSe 2
 exam_phase.short.sose_1=SoSe 1
 exam_phase.short.sose_2=SoSe 2
-exam_phase.short.off=Outside
-exam_phase.short.off_schedule=Outside
+exam_phase.short.sose_3=SoSe 3
+exam_phase.short.lecture_free=Lecture-free
+exam_phase.short.in_course=In-course
 exam_phase.short.off_wise=Outside WiSe
 exam_phase.short.off_sose=Outside SoSe
+exam_phase.short.off_schedule=Outside
 exam_phase.short.none=TBA
 
 # Module Keys
