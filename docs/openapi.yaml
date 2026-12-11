@@ -1210,7 +1210,7 @@ paths:
   /semesterPlan:
     get:
       tags: [Schedule]
-      summary: Semester plan (lecture periods, exams, breaks, …)
+      summary: Faculty-wide semester plan entries (exam weeks, block weeks, building closures) starting in a semester
       parameters:
         - name: semester
           in: query
@@ -1218,23 +1218,84 @@ paths:
           schema: { $ref: "#/components/schemas/SemesterId" }
       responses:
         "200":
-          description: Semester plan entries
+          description: Semester plan entries ordered by start
           content:
             application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id: { type: string, format: uuid }
-                    start: { type: string, format: date }
-                    end: { type: string, format: date }
-                    type: { type: string, enum: [exam, lecture, semester_break, block, project, closed_building, self_study] }
-                    teachingUnit: { type: [string, "null"], format: uuid }
-                    teachingUnitLabel: { type: [string, "null"] }
-                    semesterIndex: { type: [array, "null"], items: { type: integer } }
-                    phase: { type: [string, "null"] }
+              schema: { type: array, items: { $ref: "#/components/schemas/SemesterPlanEntry" } }
         "400": { $ref: "#/components/responses/BadRequest" }
+    post:
+      tags: [Schedule]
+      summary: Create a semester plan entry (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SemesterPlanEntryInput" } } }
+      responses:
+        "201":
+          description: Created entry
+          content: { application/json: { schema: { $ref: "#/components/schemas/SemesterPlanEntry" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /semesterPlan/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      tags: [Schedule]
+      summary: Update a semester plan entry (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SemesterPlanEntryInput" } } }
+      responses:
+        "200":
+          description: Updated entry
+          content: { application/json: { schema: { $ref: "#/components/schemas/SemesterPlanEntry" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Schedule]
+      summary: Delete a semester plan entry (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /semesterPhases:
+    get:
+      tags: [Schedule]
+      summary: First and second half of the lecture period of all semesters
+      responses:
+        "200":
+          description: Semester phases ordered by start
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SemesterPhases" } }
+    put:
+      tags: [Schedule]
+      summary: Create or replace the phases of a semester (requires `schedule-planning`)
+      description: Both halves are inclusive, ordered, disjoint and within the semester.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SemesterPhases" } } }
+      responses:
+        "200":
+          description: Saved phases
+          content: { application/json: { schema: { $ref: "#/components/schemas/SemesterPhases" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /semesterPhases/{semester}:
+    delete:
+      tags: [Schedule]
+      summary: Delete the phases of a semester (requires `schedule-planning`)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: semester, in: path, required: true, schema: { $ref: "#/components/schemas/SemesterId" } }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /holidays:
     get:
       tags: [Schedule]
@@ -2063,6 +2124,30 @@ components:
         deLabel: { type: string }
         enLabel: { type: string }
     SemesterId: { type: string, pattern: "^(wise|sose)_\\d{4}$", example: wise_2025 }
+    SemesterPlanKind: { type: string, enum: [exam, block, closed_building] }
+    SemesterPlanEntryInput:
+      type: object
+      required: [start, end, kind]
+      properties:
+        start: { type: string, format: date }
+        end: { type: string, format: date, description: "Inclusive, not before `start`" }
+        kind: { $ref: "#/components/schemas/SemesterPlanKind" }
+        label: { type: [string, "null"], description: "E.g. optional or Rosenmontag; blank is stored as null" }
+    SemesterPlanEntry:
+      allOf:
+        - $ref: "#/components/schemas/SemesterPlanEntryInput"
+        - type: object
+          required: [id]
+          properties: { id: { type: string, format: uuid } }
+    SemesterPhases:
+      type: object
+      required: [semester, firstHalfStart, firstHalfEnd, secondHalfStart, secondHalfEnd]
+      properties:
+        semester: { $ref: "#/components/schemas/SemesterId" }
+        firstHalfStart: { type: string, format: date }
+        firstHalfEnd: { type: string, format: date }
+        secondHalfStart: { type: string, format: date }
+        secondHalfEnd: { type: string, format: date }
     Semester:
       type: object
       properties:

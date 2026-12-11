@@ -1,6 +1,5 @@
 package database.repo
 
-import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,11 +30,6 @@ final class JSONRepository @Inject() (
 
   def allGenericModuleOptions(id: UUID): Future[String] = {
     val query = sql"select modules.get_generic_module_options(${id.toString}::uuid)".as[String].head
-    db.run(query)
-  }
-
-  def semesterPlan(from: LocalDate, to: LocalDate): Future[String] = {
-    val query = sql"select schedule.get_semester_plan(${from.toString}::date, ${to.toString}::date)".as[String].head
     db.run(query)
   }
 

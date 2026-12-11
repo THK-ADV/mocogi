@@ -3,6 +3,7 @@ package controllers.schedule
 import java.sql.Timestamp
 import java.time.Instant
 
+import cats.syntax.either.*
 import models.Semester
 import play.api.mvc.RequestHeader
 import play.api.mvc.Result
@@ -16,8 +17,9 @@ private[schedule] object ScheduleDateRange {
   def resolve(request: RequestHeader): Either[Result, (Timestamp, Timestamp)] =
     request.getQueryString("semester") match {
       case Some(semester) =>
-        val (from, to) = Semester.dateRange(semester)
-        Right((Timestamp.valueOf(from), Timestamp.valueOf(to)))
+        Either
+          .catchOnly[IllegalArgumentException](Semester.dateRange(semester))
+          .bimap(e => BadRequest(e.getMessage), (from, to) => (Timestamp.valueOf(from), Timestamp.valueOf(to)))
       case None =>
         (parseDate("from", request), parseDate("to", request)) match {
           case (Some(from), Some(to)) => Right((from, to))

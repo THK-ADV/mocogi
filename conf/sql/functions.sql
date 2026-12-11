@@ -36,8 +36,6 @@ DROP FUNCTION IF EXISTS get_generic_module_options;
 
 DROP FUNCTION IF EXISTS generic_modules_for_po;
 
-DROP FUNCTION IF EXISTS schedule.semester_plan_by_now;
-
 DROP FUNCTION IF EXISTS exams.exam_list_options;
 
 DROP FUNCTION IF EXISTS exams.exam_pool;
@@ -692,48 +690,6 @@ CREATE OR REPLACE FUNCTION modules.generic_modules_for_po(po_id text)
         AND po_id = ANY(module_mandatory_pos))) AS m;
 $$;
 
--- Maps a month/year pair to the surrounding academic year window and returns
--- the semester plan entries that fall into that range.
-CREATE OR REPLACE FUNCTION schedule.semester_plan_by_now(p_month integer, p_year integer)
-  RETURNS jsonb
-  LANGUAGE plpgsql
-  STABLE
-  AS $$
-DECLARE
-  v_start date;
-  v_end date;
-BEGIN
-  IF p_month >= 3 AND p_month <= 8 THEN
-    v_start := make_date(p_year, 3, 1);
-    v_end := make_date(p_year + 1, 2, 28);
-  ELSIF p_month >= 9 THEN
-    v_start := make_date(p_year, 9, 1);
-    v_end := make_date(p_year + 1, 8, 31);
-  ELSE
-    v_start := make_date(p_year - 1, 9, 1);
-    v_end := make_date(p_year, 8, 31);
-  END IF;
-  RETURN (
-    SELECT
-      coalesce(jsonb_agg(row_to_json(t)::jsonb), '[]'::jsonb)
-    FROM (
-      SELECT
-        sp.id,
-        sp."start",
-        sp."end",
-        sp.type,
-        tu.id AS "teachingUnit",
-        tu.label AS "teachingUnitLabel",
-        sp.semester_index AS "semesterIndex",
-        sp.phase
-      FROM
-        schedule.semester_plan sp
-      LEFT JOIN core.teaching_unit tu ON tu.id = sp.teaching_unit
-    WHERE
-      sp."start" BETWEEN v_start AND v_end) t);
-END;
-$$;
-
 -- Exposes core module management metadata for callers that need the full module
 -- set. Hot schedule entry functions below aggregate this only for the modules
 -- present in each result set.
@@ -1059,32 +1015,6 @@ GROUP BY
 ORDER BY
   id,
   src_rank) sub;
-$$;
-
--- Semester boundaries are supplied by Semester, including leap years.
-CREATE OR REPLACE FUNCTION schedule.get_semester_plan(p_start date, p_end date)
-  RETURNS jsonb
-  LANGUAGE sql
-  STABLE
-  AS $$
-  SELECT
-    coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb)
-  FROM(
-    SELECT
-      sp.id,
-      sp."start",
-      sp."end",
-      sp.type,
-      tu.id AS "teachingUnit",
-      tu.label AS "teachingUnitLabel",
-      sp.semester_index AS "semesterIndex",
-      sp.phase
-    FROM
-      schedule.semester_plan sp
-    LEFT JOIN core.teaching_unit tu ON tu.id = sp.teaching_unit
-  WHERE
-    sp."start" >= p_start
-    AND sp."start" < p_end) t
 $$;
 
 -- Returns the bookings with creator, rooms and lecturers, and teaching bookings
