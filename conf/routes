@@ -135,6 +135,12 @@ PUT           /modules/:moduleId/assessmentMethods                              
 # SemesterPlan
 
 GET           /semesterPlan                                                               controllers.schedule.SemesterPlanController.allByNow()
+POST          /semesterPlan                                                               controllers.schedule.SemesterPlanController.create()
+PUT           /semesterPlan/:id                                                           controllers.schedule.SemesterPlanController.update(id: java.util.UUID)
+DELETE        /semesterPlan/:id                                                           controllers.schedule.SemesterPlanController.delete(id: java.util.UUID)
+GET           /semesterPhases                                                             controllers.schedule.SemesterPlanController.phases()
+PUT           /semesterPhases                                                             controllers.schedule.SemesterPlanController.upsertPhases()
+DELETE        /semesterPhases/:semester                                                   controllers.schedule.SemesterPlanController.deletePhases(semester: String)
 GET           /holidays                                                                   controllers.schedule.SemesterPlanController.holidays()
 
 # Semester

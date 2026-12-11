@@ -84,6 +84,7 @@ object Semester {
    * near the boundary would fail with "no partition found".
    */
   def dateRange(id: String): (LocalDateTime, LocalDateTime) = {
+    require(id.matches("(wise|sose)_\\d{4}"), s"invalid semester: $id")
     val Array(abbrev, yearStr) = id.split("_")
     val year                   = yearStr.toInt
     abbrev match {
