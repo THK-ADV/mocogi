@@ -40,9 +40,9 @@ The spec lives in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.1) and is re
 
 ## Development
 
-`sbt check` checks formatting, unused code and all tests. CI runs the same command and must pass before merging. `sbt format` fixes the formatting.
+`sbt check` checks formatting, unused code and all tests. CI runs the same command and must pass before merging. `sbt format` fixes the formatting, `sbt test` runs only the unit tests.
 
-Both need:
+Requirements:
 
 - a GitHub token with `read:packages` for [nebulak](https://github.com/THK-ADV/nebulak), either as `GITHUB_TOKEN` or in `~/.sbt/.credentials`:
 
@@ -59,10 +59,7 @@ Database tests (`sbt it/test`) run on an embedded Postgres, which is built from 
 
 ```bash
 ./scripts/sync-test-db-from-prod.sh
-export TEST_JDBC_URL=jdbc:postgresql://localhost:5432/mocogi_test
-sbt it/test                                 # all suites
-sbt "it/testOnly database.YourSpec"         # a single suite
-UPDATE_SNAPSHOTS=1 sbt it/test              # after intentional SQL or output changes
+TEST_JDBC_URL=jdbc:postgresql://localhost:5432/mocogi_test sbt it/test
 ```
 
-Expected snapshots live in `test/resources/database/expected/` (gitignored).
+Run a single suite with `sbt "it/testOnly database.YourSpec"` and set `UPDATE_SNAPSHOTS=1` after intentional SQL or output changes. Expected snapshots live in `test/resources/database/expected/` (gitignored).

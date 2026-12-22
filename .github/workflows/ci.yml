@@ -22,7 +22,7 @@ jobs:
       - name: Merged evolutions are unchanged
         if: github.event_name == 'pull_request'
         run: |
-          changed=$(git diff --name-only --no-renames --diff-filter=MD "origin/$GITHUB_BASE_REF...HEAD" -- conf/evolutions/default)
+          changed=$(git diff --name-only --no-renames --diff-filter=a "origin/$GITHUB_BASE_REF...HEAD" -- conf/evolutions/default)
           test -z "$changed" || { echo "::error::Add a new evolution instead of changing" $changed; exit 1; }
       - name: Install pgFormatter
         run: |

@@ -1,10 +1,10 @@
 addCommandAlias("format", "scalafixAll; scalafmtAll; scalafmtSbt; sqlFormat")
-addCommandAlias("check", "scalafmtCheckAll; scalafmtSbtCheck; sqlFormatCheck; scalafixAll --check; test")
+addCommandAlias("check", "scalafmtCheckAll; scalafmtSbtCheck; sqlFormatCheck; scalafixAll --check; test; it/test")
 
 ThisBuild / scalaVersion      := "3.9.0"
 ThisBuild / semanticdbEnabled := true
 // Unused code is an error, except for imports, which `format` removes
-ThisBuild / scalacOptions ++= Seq("-Wunused:all", "-Wconf:msg=unused (?!import):e,src=routes/.*:s")
+ThisBuild / scalacOptions ++= Seq("-Wunused:all", "-Wconf:id=E198:e,msg=unused import:w,src=routes/.*:s")
 
 val sqlFormat      = taskKey[Unit]("Formats the SQL files with pgFormatter")
 val sqlFormatCheck = taskKey[Unit]("Fails if pgFormatter would change an SQL file")
@@ -43,8 +43,9 @@ lazy val `mocogi` = (project in file("."))
       .fold(Credentials(Path.userHome / ".sbt" / ".credentials"))(
         Credentials("GitHub Package Registry", "maven.pkg.github.com", "THK-ADV", _)
       ),
-    sqlFormat      := unformattedSql(baseDirectory.value).foreach { case (file, sql) => IO.write(file, sql) },
-    sqlFormatCheck := {
+    Test / Keys.test / aggregate := false,
+    sqlFormat                    := unformattedSql(baseDirectory.value).foreach { case (file, sql) => IO.write(file, sql) },
+    sqlFormatCheck               := {
       val files = unformattedSql(baseDirectory.value).map(_._1.getName)
       if (files.nonEmpty) sys.error(s"Not formatted: ${files.mkString(", ")}. Run `sbt format`.")
     },
