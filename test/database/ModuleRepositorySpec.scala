@@ -17,7 +17,12 @@ import play.api.db.slick.DatabaseConfigProvider
 import slick.basic.BasicProfile
 import slick.basic.DatabaseConfig
 
-final class ModuleRepositorySpec extends AnyFunSuite with Matchers with OptionValues with BeforeAndAfterAll {
+final class ModuleRepositorySpec
+    extends AnyFunSuite
+    with Matchers
+    with OptionValues
+    with BeforeAndAfterAll
+    with RequiresProductionCopy {
 
   private given ExecutionContext = ExecutionContext.global
 

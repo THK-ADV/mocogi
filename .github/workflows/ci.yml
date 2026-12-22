@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: read # nebulak
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Merged evolutions are unchanged
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=$(git diff --name-only --no-renames --diff-filter=MD "origin/$GITHUB_BASE_REF...HEAD" -- conf/evolutions/default)
+          test -z "$changed" || { echo "::error::Add a new evolution instead of changing" $changed; exit 1; }
+      - name: Install pgFormatter
+        run: |
+          curl -fsSLo pgformatter.tar.gz https://github.com/darold/pgFormatter/archive/refs/tags/v5.11.tar.gz
+          echo "563619e13294b3db55d7a98a761786024ea3609d007fa94654a69a7346b8fd67 pgformatter.tar.gz" | sha256sum -c
+          tar -xzf pgformatter.tar.gz
+          echo "$RUNNER_TEMP/pgFormatter-5.11" >> "$GITHUB_PATH"
+        working-directory: ${{ runner.temp }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: sbt
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - run: sbt -batch check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -51,7 +51,7 @@ final class ReviewNotificationActor @Inject() (
     }
   }
 
-  private def sendMail(reviews: Seq[ModuleReviewRepository.PendingModuleReview], dryRun: Boolean = false): Unit = {
+  private def sendMail(reviews: Seq[ModuleReviewRepository.PendingModuleReview], dryRun: Boolean): Unit = {
     reviews
       .groupBy(_.director)
       .foreach {

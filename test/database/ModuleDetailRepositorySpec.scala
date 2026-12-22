@@ -19,7 +19,11 @@ import service.moduledetails.ModuleDetails
 import service.pipeline.MetadataPipeline
 import service.ModuleService
 
-final class ModuleDetailRepositorySpec extends AnyFunSuite with Matchers with GuiceOneAppPerSuite {
+final class ModuleDetailRepositorySpec
+    extends AnyFunSuite
+    with Matchers
+    with GuiceOneAppPerSuite
+    with RequiresProductionCopy {
 
   private val moduleIds = List(
     "e37c5af9-6076-4f15-8c8b-d206b7091bc0",
@@ -33,13 +37,9 @@ final class ModuleDetailRepositorySpec extends AnyFunSuite with Matchers with Gu
   override def fakeApplication() =
     new GuiceApplicationBuilder()
       .configure(
-        "slick.dbs.default.profile" -> "database.MyPostgresProfile$",
-        "slick.dbs.default.db.url"  -> sys.env.getOrElse(
-          "TEST_JDBC_URL",
-          "jdbc:postgresql://localhost:5432/mocogi_test"
-        ),
-        "slick.dbs.default.db.user"                 -> sys.env.getOrElse("TEST_DB_USER", "postgres"),
-        "slick.dbs.default.db.password"             -> sys.env.getOrElse("TEST_DB_PASSWORD", ""),
+        "slick.dbs.default.db.url"                  -> TestDb.jdbcUrl,
+        "slick.dbs.default.db.user"                 -> TestDb.dbUser,
+        "slick.dbs.default.db.password"             -> TestDb.dbPass,
         "play.evolutions.db.default.enabled"        -> false,
         "play.evolutions.db.default.autoApply"      -> false,
         "play.evolutions.db.default.autoApplyDowns" -> false

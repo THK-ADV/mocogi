@@ -58,7 +58,7 @@ final class AssessmentMethodController @Inject() (
 
   def counts() =
     cache("assessmentmethods", 1.hour) {
-      Action.async { r => repo.moduleCountPerMethod().map(xs => Ok(Json.toJson(xs))) }
+      Action.async { _ => repo.moduleCountPerMethod().map(xs => Ok(Json.toJson(xs))) }
     }
 
   def allPermittedForModule(module: UUID) =

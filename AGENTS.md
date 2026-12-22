@@ -1,13 +1,34 @@
-- Use the least code necessary to fully achieve a goal
-- Prefer simple, concise implementations; avoid unnecessary abstractions
-- Do not write tests unless explicitly requested
-- Reach for slim and performant code in space and time. Consider appropriate data structures and algorithms
+## Engineering principles
+
+- Solve the actual problem with the least and simplest correct code. Keep the diff focused, one purpose per PR, and remove complexity made obsolete by the change
+- Introduce an abstraction or dependency only for a concrete benefit today. Prefer existing platform capabilities and local conventions
+- Reach for slim and performant code in space and time. Choose data structures and algorithms for the expected volume; avoid repeated scans, redundant copies and unnecessary round trips
+- Make control flow, data ownership and invariants easy to follow
+- Preserve behavior and public contracts unless the task changes them. When the API changes, update `docs/openapi.yaml`, check the callers in the frontend ([modules](https://github.com/THK-ADV/modules)) and state the deployment order in the PR
+- Never weaken a check, silence a diagnostic or discard a meaningful test to make a change pass
+
+## Conventions
+
 - The development language is english, although some words are kept in german for domain knowledge
-- Do not wirte docs unless explicitly stated
+- Do not write docs unless explicitly stated, except for `docs/openapi.yaml`, which describes `conf/routes`
 - Avoid pointless transformations between wrapper types (e.g. `Try` -> `Option` -> `Either`, or `Option` -> `throw`) just to check a condition or rethrow. Stay in one effect type, use `try`/`catch` or `require` directly, and let code that may fail fast (e.g. config loading at startup) throw instead of wrapping and unwrapping
 - Write comments as Scaladoc. State what the code does and, only if not evident, why. Keep them short and precise. Add `@param`/`@return` only when names and types do not convey the semantics
 - When the Scala standard library falls short for monadic code, use cats instead of hand-rolled workarounds (e.g. `Either.raiseUnless` instead of `Either.cond(_, (), _)`, `Either.catchOnly` instead of `Try(...).toEither.left.map(...)`)
 - In Slick queries, do the work in the database: filter, project and transform there instead of loading rows and processing them in Scala. For Postgres features (JSON, arrays, etc.) use the slick-pg operators from `MyPostgresProfile.MyAPI` (e.g. `+>>` instead of parsing a `JsValue` in Scala)
+
+## Verification
+
+Follow the prompt if it says how to verify. At least:
+
+- `sbt check` passes; `sbt format` fixes the formatting
+- If necessary, write and run tests. Keep a new test only if it catches a realistic regression which existing checks miss, and extend existing suites first
+- Reread your diff for speculative abstractions, redundant state and repeated work. Report what you verified and what you could not
+
+## Code reviews
+
+- GPT-6.3 Astra (`high`) and Claude Opus 5.6 (`xhigh`) review in tandem: first in parallel and independently, then they discuss their findings, agree and report one joint result
+- Without being asked, get a review for changes to SQL, permissions, the API or shared abstractions, and for more than 300 changed lines
+- Report at most three consequential findings, each with evidence and a proposed fix. None is a valid result. Fix only confirmed findings within the scope of the change
 
 ## Postgres reviews
 
