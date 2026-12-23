@@ -26,7 +26,7 @@ Follow the prompt if it says how to verify. At least:
 
 ## Code reviews
 
-- GPT-6.3 Astra (`high`) and Claude Opus 5.6 (`xhigh`) review in tandem: first in parallel and independently, then they discuss their findings, agree and report one joint result
+- GPT-6.3 Astra (`high`) and Claude Opus 5.6 (`high`) review in tandem: first in parallel and independently, then they discuss their findings, agree and report one joint result
 - Without being asked, get a review for changes to SQL, permissions, the API or shared abstractions, and for more than 300 changed lines
 - Report at most three consequential findings, each with evidence and a proposed fix. None is a valid result. Fix only confirmed findings within the scope of the change
 
