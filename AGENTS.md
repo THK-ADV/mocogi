@@ -12,11 +12,13 @@
 - The development language is english, although some words are kept in german for domain knowledge
 - Do not write docs unless explicitly stated. The exception is `docs/openapi.yaml`: update it for user-facing API changes, preserving its exclusions for internal and admin operations
 - Avoid pointless transformations between wrapper types (e.g. `Try` -> `Option` -> `Either`, or `Option` -> `throw`) just to check a condition or rethrow. Stay in one effect type, use `try`/`catch` or `require` directly, and let code that may fail fast (e.g. config loading at startup) throw instead of wrapping and unwrapping
-- Write comments as Scaladoc. State what the code does and, only if not evident, why. Keep them short and precise. Add `@param`/`@return` only when names and types do not convey the semantics
+- Write comments as Scaladoc. State what the code does and, only if not evident, why. Explain non-obvious domain concepts and the meaning of `None` or `NULL` where ambiguous. Keep them short and precise. Add `@param`/`@return` only when names and types do not convey the semantics
 - When the Scala standard library falls short for monadic code, use cats instead of hand-rolled workarounds (e.g. `Either.raiseUnless` instead of `Either.cond(_, (), _)`, `Either.catchOnly` instead of `Try(...).toEither.left.map(...)`)
 - In Slick queries, do the work in the database: filter, project and transform there instead of loading rows and processing them in Scala. For Postgres features (JSON, arrays, etc.) use the slick-pg operators from `MyPostgresProfile.MyAPI` (e.g. `+>>` instead of parsing a `JsValue` in Scala)
 - Put complex SQL in `conf/sql/functions.sql` and call it from the repository. Use descriptive aliases and named CTEs, comment non-obvious semantics (e.g. existential `==` in JSON paths), prefer `NOT EXISTS` over `NOT IN (subquery)`, which breaks on `NULL`, and write only changed rows
 - Deployment reapplies `functions.sql` to an existing database. Drop obsolete signatures explicitly when changing arguments or return types, and mention the reapply in the PR
+- Keep schema changes in one new evolution per PR. Edit its definitions directly until merged
+- Before editing an applied evolution, check for a running dev server. It can automatically run Downs and destroy local data. Reapply `functions.sql` to the local development database after changing it or replaying evolutions
 
 ## Verification
 
@@ -24,9 +26,10 @@ Follow the prompt if it says how to verify. At least:
 
 - `sbt check` passes; `sbt format` fixes the formatting
 - If necessary, write and run tests. Keep a new test only if it catches a realistic regression which existing checks miss, and extend existing suites first
+- There is no test GitLab project: a local backend also writes to the production one. Edit only the module "Full Stack iOS Entwicklung mit Swift" (`6d7e31f7-0b9e-4162-be4e-89a977c0a9ed`) and treat everything else in GitLab as read-only
 - Reread your diff for speculative abstractions, redundant state and repeated work. Report what you verified and what you could not
 - Use semantic commit messages without agent co-author trailers
-- PR descriptions have two sections: `## Summary` (what changed and why, as short bullet points) and `## Testing` (what you verified and what you could not)
+- PR titles are short plain English without a `feat:`-style prefix. PR descriptions have two sections: `## Summary` (what changed and why, as short bullet points) and `## Testing` (what you verified and what you could not)
 
 ## Code reviews
 
