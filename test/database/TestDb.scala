@@ -8,28 +8,31 @@ import com.typesafe.config.Config
 import com.typesafe.config.ConfigFactory
 import com.zaxxer.hikari.HikariDataSource
 import database.MyPostgresProfile.api.*
+import org.scalatest.Outcome
+import org.scalatest.TestSuite
 import play.api.db.slick.DatabaseConfigProvider
 import slick.basic.BasicProfile
 import slick.basic.DatabaseConfig
 import slick.util.AsyncExecutor
 
 /**
- * JDBC pool for DB snapshot tests.
+ * JDBC pool for the DB suites. Uses an [[EmbeddedDb]] unless `TEST_JDBC_URL` points at a copy of production, which
+ * [[RequiresProductionCopy]] suites need, e.g. `jdbc:postgresql://localhost:5432/mocogi_test` as restored by
+ * `./scripts/sync-test-db-from-prod.sh`.
  *
- * Data is not loaded from the repo: run `./scripts/sync-test-db-from-prod.sh` (or your own restore)
- * so `TEST_JDBC_URL` points at a DB that is a copy of production schema + data.
- *
- * Env: `TEST_JDBC_URL` (default `jdbc:postgresql://localhost:5432/mocogi_test`), `TEST_DB_USER`,
- * `TEST_DB_PASSWORD`, `TEST_DB_POOL`.
+ * Env: `TEST_JDBC_URL`, `TEST_DB_USER`, `TEST_DB_PASSWORD`, `TEST_DB_POOL`.
  */
 object TestDb {
 
   val profile: MyPostgresProfile.type = MyPostgresProfile
 
-  private val jdbcUrl = sys.env.getOrElse("TEST_JDBC_URL", "jdbc:postgresql://localhost:5432/mocogi_test")
-  private val dbUser  = sys.env.getOrElse("TEST_DB_USER", "postgres")
-  private val dbPass  = sys.env.getOrElse("TEST_DB_PASSWORD", "")
-  private val maxPool = sys.env.getOrElse("TEST_DB_POOL", "4").toInt
+  private val productionCopyUrl = sys.env.get("TEST_JDBC_URL")
+  private val maxPool           = sys.env.getOrElse("TEST_DB_POOL", "4").toInt
+
+  val isProductionCopy: Boolean = productionCopyUrl.isDefined
+  lazy val jdbcUrl: String      = productionCopyUrl.getOrElse(EmbeddedDb.start())
+  val dbUser: String            = sys.env.getOrElse("TEST_DB_USER", "postgres")
+  val dbPass: String            = sys.env.getOrElse("TEST_DB_PASSWORD", "")
 
   implicit val executionContext: ExecutionContext = ExecutionContext.global
 
@@ -85,5 +88,13 @@ object TestDb {
     import scala.concurrent.duration.*
     import scala.concurrent.Await
     Await.result(db.run(action), 120.seconds)
+  }
+}
+
+/** Cancels the tests of a suite which relies on production data if there is none. */
+trait RequiresProductionCopy extends TestSuite {
+  protected override def withFixture(test: NoArgTest): Outcome = {
+    assume(TestDb.isProductionCopy, "TEST_JDBC_URL is not set")
+    super.withFixture(test)
   }
 }

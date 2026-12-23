@@ -18,10 +18,11 @@ import database.MyPostgresProfile.api.*
  *
  * Workflow:
  *   1. `./scripts/sync-test-db-from-prod.sh`
- *   2. `sbt it/test` — or one suite from the shell: `sbt "it/testOnly database.YourSpec"`
- *   3. Refresh goldens: `UPDATE_SNAPSHOTS=1 sbt it/test`
+ *   2. `TEST_JDBC_URL=jdbc:postgresql://localhost:5432/mocogi_test sbt it/test` — or one suite with
+ *      `sbt "it/testOnly database.YourSpec"`
+ *   3. Refresh goldens: set `UPDATE_SNAPSHOTS=1` as well
  */
-abstract class DatabaseSnapshotSuite extends AnyFunSuite, Matchers, BeforeAndAfterAll {
+abstract class DatabaseSnapshotSuite extends AnyFunSuite, Matchers, BeforeAndAfterAll, RequiresProductionCopy {
 
   def fakeUUID = "00000000-0000-0000-0000-000000000001"
 

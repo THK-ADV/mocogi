@@ -19,7 +19,6 @@ import play.api.Environment
 import security.ClientErrorResponse
 
 final class ArtifactCheckSpec extends AnyWordSpec with Matchers with ScalaFutures {
-  private given ExecutionContext = ExecutionContext.global
 
   private val artifactCheck = new ArtifactCheck {
     protected override val clientErrors: ClientErrorResponse = ClientErrorResponse(Environment.simple())

@@ -38,15 +38,28 @@ Full API docs: https://mate.gm.th-koeln.de/api/docs/
 
 The spec lives in [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3.1) and is rendered by Scalar via [docs/index.html](docs/index.html). Update the spec together with `conf/routes`.
 
-## Tests
+## Development
 
-- Default (CI / quick local): `sbt test` — unit and parser tests only; no Postgres snapshot suites.
-- DB snapshot tests: need a restored DB (e.g. `./scripts/sync-test-db-from-prod.sh`), then `sbt it/test`. Expected files live under `test/resources/database/expected/` (gitignored); refresh with `UPDATE_SNAPSHOTS=1 sbt it/test` after intentional SQL/output changes. Single suite: `sbt "it/testOnly database.YourSpec"`.
+`sbt check` checks formatting, unused code and all tests. CI runs the same command and must pass before merging. `sbt format` fixes the formatting, `sbt test` runs only the unit tests.
 
-## SQL Formatting
+Requirements:
 
-Use pg_format to format SQL files:
+- a GitHub token with `read:packages` for [nebulak](https://github.com/THK-ADV/nebulak), either as `GITHUB_TOKEN` or in `~/.sbt/.credentials`:
+
+  ```properties
+  realm=GitHub Package Registry
+  host=maven.pkg.github.com
+  user=<GitHub user>
+  password=<token>
+  ```
+
+- [pgFormatter](https://github.com/darold/pgFormatter) 5.7 or later as `pg_format` on the `PATH`
+
+Database tests (`sbt it/test`) run on an embedded Postgres, which is built from the evolutions, `conf/sql` and `test/database/reference-data.sql`. Snapshot tests compare against production data and are canceled without it:
 
 ```bash
-pg_format -i your_file.psql
+./scripts/sync-test-db-from-prod.sh
+TEST_JDBC_URL=jdbc:postgresql://localhost:5432/mocogi_test sbt it/test
 ```
+
+Run a single suite with `sbt "it/testOnly database.YourSpec"` and set `UPDATE_SNAPSHOTS=1` after intentional SQL or output changes. Expected snapshots live in `test/resources/database/expected/` (gitignored).

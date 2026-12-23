@@ -32,7 +32,7 @@ final class ModuleUpdatePermissionController @Inject() (
     with UserResolveAction {
 
   def allByModule(moduleId: UUID) =
-    auth.andThen(resolveUser).andThen(canEditModule(moduleId)).async { r =>
+    auth.andThen(resolveUser).andThen(canEditModule(moduleId)).async { _ =>
       moduleUpdatePermissionService.allGrantedFromModule(moduleId).map(Ok(_))
     }
 

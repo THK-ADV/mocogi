@@ -49,7 +49,7 @@ final class ScheduleEntryController @Inject() (
 
   /** Returns the current and next semesters used for schedule planning. */
   def semesters() =
-    Action { (r: Request[AnyContent]) =>
+    Action { (_: Request[AnyContent]) =>
       Ok(Json.toJson(Semester.currentAndNext()))
     }
 
@@ -95,7 +95,7 @@ final class ScheduleEntryController @Inject() (
 
   /** Deletes the schedule entry identified by `id`. */
   def delete(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (r: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
       repo.delete(id).andThen(invalidate).map(if _ then NoContent else NotFound)
     }
 
