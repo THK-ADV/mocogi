@@ -43,7 +43,6 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
   private val moduleId     = UUID.fromString("00000000-0000-0000-0000-000000000001")
   private val branch       = Branch(moduleId.toString)
   private val commitId     = CommitId("c" * 40)
-  private val scheme       = VersionScheme(1, "s")
   private val keysToReview = ModuleKeysToReview(
     Set("metadata.assessmentMethods.mandatory", "metadata.title", "metadata.ects", "metadata.moduleManagement")
   )
@@ -97,7 +96,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
   /** Prints `p` like a module file in Git. */
   private def printOf(p: ModuleProtocol): Print = {
     val metadata = new MetadataYamlPrinter()
-      .printer(scheme)
+      .printer(VersionScheme.default)
       .print((moduleId, p.metadata), new StringBuilder())
       .fold(e => fail(e.toString), _.toString)
     Print(s"$metadata\n$contentPrint")
@@ -129,7 +128,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     )
 
   private def request(p: ModuleProtocol, canApprove: Boolean = false) =
-    ModuleUpdateRequest(moduleId, p.copy(id = None), person, canApprove, scheme)
+    ModuleUpdateRequest(moduleId, p.copy(id = None), person, canApprove)
 
   private def committedKeys(message: String) = message.stripPrefix("updated keys: ").split(", ").toSet
 
@@ -195,12 +194,12 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     def validates(canonical: ModuleProtocol, print: Option[Print] = None) = {
       val module = mock[Module]
       when(module.toProtocol).thenReturn(canonical)
-      when(pipeline.printParseValidate(any(), any(), any()))
+      when(pipeline.printParseValidate(any(), any()))
         .thenReturn(Future.successful(Right((module, print.getOrElse(printOf(canonical))))))
     }
 
     def rejects() =
-      when(pipeline.printParseValidate(any(), any(), any())).thenReturn(Future.successful(Left(pipelineError)))
+      when(pipeline.printParseValidate(any(), any())).thenReturn(Future.successful(Left(pipelineError)))
 
     def created(): ModuleDraft = {
       val captor = ArgumentCaptor.forClass(classOf[ModuleDraft])
@@ -233,7 +232,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     f.validates(published)
     val input = titled(published, "  Title ").copy(id = None)
 
-    val draft = await(f.service.createNew(input, person, scheme)).toOption.get
+    val draft = await(f.service.createNew(input, person)).toOption.get
 
     draft shouldBe f.created()
     draft.source shouldBe Added
@@ -310,7 +309,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
   }
 
   Seq(
-    "createNew"                           -> ((f: Fixture) => f.service.createNew(published, person, scheme)),
+    "createNew"                           -> ((f: Fixture) => f.service.createNew(published, person)),
     "createOrUpdate without draft"        -> ((f: Fixture) => f.service.createOrUpdate(request(published))),
     "createOrUpdate of an existing draft" -> { (f: Fixture) =>
       f.existing(draft(ectsEdited, ects))
@@ -336,7 +335,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     await(f.service.createOrUpdate(request(edited))) shouldBe Right(())
 
     val sent = ArgumentCaptor.forClass(classOf[ModuleProtocol])
-    verify(f.pipeline).printParseValidate(sent.capture(), any(), any())
+    verify(f.pipeline).printParseValidate(sent.capture(), any())
     sent.getValue.id shouldBe Some(moduleId)
     committedKeys(f.commitMessage()) shouldBe Set("metadata.title")
     val keys = Set("metadata.title", "metadata.ects")

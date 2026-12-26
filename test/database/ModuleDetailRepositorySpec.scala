@@ -9,7 +9,6 @@ import database.repo.ModuleDetailRepository
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
-import parsing.metadata.VersionScheme
 import play.api.inject.guice.GuiceApplicationBuilder
 import play.api.libs.json.JsArray
 import play.api.libs.json.JsObject
@@ -53,7 +52,7 @@ final class ModuleDetailRepositorySpec
 
     moduleIds.foreach { moduleId =>
       val protocol = await(moduleService.get(moduleId))
-      val module   = await(pipeline.printParseValidate(protocol, VersionScheme.default, moduleId))
+      val module   = await(pipeline.printParseValidate(protocol, moduleId))
         .fold(error => fail(error.toString), _._1)
       val expected = await(repository.getModuleDetails(moduleId)).flatMap(_.toOption).getOrElse(fail("missing details"))
       val actual   = await(repository.assemble(module, expected.lastModified))
