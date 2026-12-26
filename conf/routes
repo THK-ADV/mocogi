@@ -70,7 +70,6 @@ GET           /modules/:id/history                                              
 
 GET           /moduleCatalogs                                                             controllers.ModuleCatalogController.getAll()
 GET           /moduleCatalogs/file/:filename                                              controllers.ModuleCatalogController.getFile(filename: java.lang.String)
-GET           /moduleCatalogs/:po/genericModules                                          controllers.ModuleCatalogController.allGenericModulesForPO(po: java.lang.String)
 GET           /moduleCatalogs/:po/configOptions                                           controllers.ModuleCatalogController.configOptions(po: java.lang.String)
 POST          /moduleCatalogs/preview/:po                                                 controllers.ModuleCatalogController.getPreview(po: java.lang.String)
 PUT           /moduleCatalogs/:po                                                         controllers.ModuleCatalogController.publish(po: java.lang.String)
@@ -217,7 +216,3 @@ PUT           /schedulePlanDrafts/:id/scheduleEntries/:entryId/series           
 DELETE        /schedulePlanDrafts/:id/scheduleEntries/:entryId                            controllers.schedule.SchedulePlanDraftController.deleteScheduleEntryDraft(id: java.util.UUID, entryId: java.util.UUID)
 POST          /schedulePlanDrafts/:id/publish                                             controllers.schedule.SchedulePlanDraftController.publish(id: java.util.UUID)
 
-# User Settings
-
-GET           /userSettings                                                               controllers.UserSettingsController.get()
-PUT           /userSettings                                                               controllers.UserSettingsController.update()

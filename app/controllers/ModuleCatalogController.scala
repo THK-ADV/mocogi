@@ -10,7 +10,6 @@ import scala.util.Success
 
 import auth.AuthorizationAction
 import controllers.actions.UserResolveAction
-import database.repo.JSONRepository
 import database.repo.PermissionRepository
 import permission.ArtifactCheck
 import play.api.libs.json.*
@@ -27,7 +26,6 @@ final class ModuleCatalogController @Inject() (
     cc: ControllerComponents,
     catalogService: ModuleCatalogService,
     auth: AuthorizationAction,
-    jsonRepo: JSONRepository,
     val permissionRepository: PermissionRepository,
     val clientErrors: ClientErrorResponse,
     implicit val ctx: ExecutionContext
@@ -56,18 +54,6 @@ final class ModuleCatalogController @Inject() (
           Ok.sendFile(content = path.toFile, inline = true, fileName = _ => Some(filename)).as(MimeTypes.PDF)
         case _ => NotFound
     }
-
-  /**
-   * Returns the generic modules available for the PO.
-   *
-   * @param po for which the generic modules are returned
-   * @return JSON array of generic modules
-   */
-  def allGenericModulesForPO(po: String): Action[AnyContent] =
-    auth
-      .andThen(resolveUser)
-      .andThen(canPreviewArtifact(po))
-      .async(_ => jsonRepo.getGenericModulesForPO(po).map(Ok(_)))
 
   /**
    * Generates a temporary PDF preview using the configuration in the request body.
