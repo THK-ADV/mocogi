@@ -57,7 +57,7 @@ final class ScheduleEntryRepository @Inject() (
     val dbEntries = entries.map(toDbEntry)
     val query     = for {
       _  <- tableQuery ++= dbEntries
-      xs <- sql"select schedule.get_schedule_entries(${dbEntries.map(_.id)})".as[String].head
+      xs <- sql"select schedule.get_schedule_entries(${dbEntries.map(_.id)}, false)".as[String].head
     } yield xs
     db.run(query.transactionally)
   }
@@ -77,7 +77,7 @@ final class ScheduleEntryRepository @Inject() (
         .map(e => (e.course, e.courseType, e.rooms, e.lecturer, e.start, e.end, e.po))
         .update((s.course, s.courseType, s.rooms, s.lecturer, s.start, s.end, s.po))
       xs <-
-        if count == 1 then sql"select schedule.get_schedule_entries(${List(id)})".as[String].head
+        if count == 1 then sql"select schedule.get_schedule_entries(${List(id)}, false)".as[String].head
         else DBIO.failed(new NoSuchElementException("no schedule entry found"))
     } yield xs
     db.run(query.transactionally)
@@ -137,7 +137,7 @@ final class ScheduleEntryRepository @Inject() (
       _ <-
         if counts.sum == updated.size then DBIO.unit
         else DBIO.failed(new IllegalStateException("not all schedule entries in series were updated"))
-      xs <- sql"select schedule.get_schedule_entries(${updated.map(_.id).toList})".as[String].head
+      xs <- sql"select schedule.get_schedule_entries(${updated.map(_.id).toList}, false)".as[String].head
     } yield xs
 
     db.run(query.transactionally)

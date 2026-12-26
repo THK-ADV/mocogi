@@ -497,7 +497,7 @@ $$;
 -- p_drafts selects the drafts instead of the live entries.
 DROP FUNCTION IF EXISTS schedule.get_schedule_entries(uuid[]);
 
-CREATE OR REPLACE FUNCTION schedule.get_schedule_entries(p_ids uuid[], p_drafts boolean DEFAULT FALSE)
+CREATE OR REPLACE FUNCTION schedule.get_schedule_entries(p_ids uuid[], p_drafts boolean)
   RETURNS json
   LANGUAGE sql
   STABLE
@@ -605,7 +605,7 @@ room_set AS MATERIALIZED(
 $$;
 
 -- Returns the schedule entries that start in [p_start, p_end) and end until
--- p_end, see get_schedule_entries(uuid[]).
+-- p_end, see get_schedule_entries(uuid[], boolean).
 DROP FUNCTION IF EXISTS schedule.get_schedule_entries(timestamp, timestamp);
 
 CREATE FUNCTION schedule.get_schedule_entries(p_start timestamp, p_end timestamp)
@@ -621,7 +621,7 @@ CREATE FUNCTION schedule.get_schedule_entries(p_start timestamp, p_end timestamp
         WHERE
           entry."start" >= p_start
           AND entry."start" < p_end
-          AND entry."end" <= p_end))
+          AND entry."end" <= p_end), FALSE)
 $$;
 
 DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid[]);
@@ -704,7 +704,7 @@ WHERE
 $$;
 
 -- Returns the bookings with creator, rooms and lecturers, and teaching bookings
--- with their course like get_schedule_entries(uuid[]). Unknown rooms and
+-- with their course like get_schedule_entries(uuid[], boolean). Unknown rooms and
 -- lecturers are left out.
 CREATE OR REPLACE FUNCTION schedule.get_bookings(p_ids uuid[])
   RETURNS jsonb
