@@ -1,58 +1,8 @@
-DROP FUNCTION IF EXISTS identity_to_json;
-
-DROP FUNCTION IF EXISTS module_to_json_short;
-
-DROP FUNCTION IF EXISTS resolve_prereqs;
-
-DROP FUNCTION IF EXISTS resolve_responsibilities;
-
-DROP FUNCTION IF EXISTS resolve_assessment_methods;
-
-DROP FUNCTION IF EXISTS resolve_po_relationships;
-
-DROP FUNCTION IF EXISTS resolve_taught_with;
-
 DROP FUNCTION IF EXISTS modules.resolve_taught_with;
-
-DROP FUNCTION IF EXISTS resolve_module_relation;
-
-DROP FUNCTION IF EXISTS get_module_details;
-
-DROP FUNCTION IF EXISTS calculate_module_draft_state;
-
-DROP FUNCTION IF EXISTS build_module_info_json;
-
-DROP FUNCTION IF EXISTS get_modules_for_user;
-
-DROP FUNCTION IF EXISTS get_modules_for_po;
-
-DROP FUNCTION IF EXISTS module_of_po;
-
-DROP FUNCTION IF EXISTS get_user_info;
-
-DROP FUNCTION IF EXISTS get_users_with_granted_permissions_from_module;
-
-DROP FUNCTION IF EXISTS get_generic_module_options;
-
-DROP FUNCTION IF EXISTS generic_modules_for_po;
 
 DROP FUNCTION IF EXISTS modules.generic_modules_for_po;
 
-DROP FUNCTION IF EXISTS exams.exam_list_options;
-
-DROP FUNCTION IF EXISTS exams.exam_pool;
-
-DROP FUNCTION IF EXISTS exams.exam_po_relations;
-
-DROP FUNCTION IF EXISTS exams.remove_unrelated_exam_list_modules;
-
-DROP FUNCTION IF EXISTS exams.module_ref(modules.module);
-
-DROP FUNCTION IF EXISTS exams.module_ref(modules.module, core.identity);
-
 DROP VIEW IF EXISTS modules.module_core_raw;
-
-DROP VIEW IF EXISTS modules.module_core;
 
 -- Serializes a core identity into the JSON shape expected by module- and
 -- schedule-related APIs. Person identities include the richer person fields,
@@ -211,30 +161,20 @@ CREATE OR REPLACE FUNCTION modules.get_module_details(module_id uuid)
   STABLE
   AS $$
   SELECT
-    jsonb_build_object('id', b.id, 'lastModified', b.last_modified, 'title', b.title, 'abbreviation', b.abbrev, 'moduleType', json_build_object('label', b.moduletypelabel, 'id', b.module_type), 'ects', b.ects, 'language', json_build_object('id', b.language, 'label', b.languagelabel), 'duration', b.duration, 'season', b.seasonlabel, 'workload', b.workload, 'status', json_build_object('label', b.statuslabel, 'id', b.status), 'location', b.locationlabel, 'firstExaminer', b.firstexaminer, 'secondExaminer', b.secondexaminer, 'examPhases', b.exam_phases, 'participants', b.participants, 'recommendedPrerequisites', modules.resolve_prereqs(b.recommended_prerequisites), 'requiredPrerequisites', modules.resolve_prereqs(b.required_prerequisites), 'deContent', jsonb_build_object('learningOutcome', b.learning_outcome_de, 'moduleContent', b.module_content_de, 'learningMethods', b.learning_methods_de, 'literature', b.literature_de, 'particularities', b.particularities_de), 'enContent', jsonb_build_object('learningOutcome', b.learning_outcome_en, 'moduleContent', b.module_content_en, 'learningMethods', b.learning_methods_en, 'literature', b.literature_en, 'particularities', b.particularities_en), 'moduleManagement', coalesce(resp.module_management, '[]'::jsonb), 'lecturer', coalesce(resp.lecturer, '[]'::jsonb), 'assessments', modules.resolve_assessment_methods(b.id), 'poMandatory', po.po_mandatory, 'poOptional', po.po_optional, 'moduleRelation', modules.resolve_module_relation(b.id), 'attendanceRequirement', b.attendance_requirement, 'assessmentPrerequisite', b.assessment_prerequisite)
-  FROM(
-    SELECT
-      m.*,
-      mt.de_label AS moduletypelabel,
-      lng.de_label AS languagelabel,
-      ssn.de_label AS seasonlabel,
-      sts.de_label AS statuslabel,
-      loc.de_label AS locationlabel,
-      modules.identity_to_json(fe) AS firstexaminer,
-      modules.identity_to_json(se) AS secondexaminer
-    FROM
-      modules.module AS m
-      JOIN core.module_type AS mt ON mt.id = m.module_type
-      JOIN core.language AS lng ON lng.id = m.language
-      JOIN core.season AS ssn ON ssn.id = m.season
-      JOIN core.status AS sts ON sts.id = m.status
-      JOIN core.location AS loc ON loc.id = m.location
-      JOIN core.identity AS fe ON fe.id = m.first_examiner
-      JOIN core.identity AS se ON se.id = m.second_examiner
-    WHERE
-      m.id = module_id) AS b
-  LEFT JOIN LATERAL modules.resolve_responsibilities(b.id) AS resp ON TRUE
-  LEFT JOIN LATERAL modules.resolve_po_relationships(b.id) AS po ON TRUE;
+    jsonb_build_object('id', m.id, 'lastModified', m.last_modified, 'title', m.title, 'abbreviation', m.abbrev, 'moduleType', json_build_object('label', mt.de_label, 'id', m.module_type), 'ects', m.ects, 'language', json_build_object('id', m.language, 'label', lng.de_label), 'duration', m.duration, 'season', ssn.de_label, 'workload', m.workload, 'status', json_build_object('label', sts.de_label, 'id', m.status), 'location', loc.de_label, 'firstExaminer', modules.identity_to_json(fe), 'secondExaminer', modules.identity_to_json(se), 'examPhases', m.exam_phases, 'participants', m.participants, 'recommendedPrerequisites', modules.resolve_prereqs(m.recommended_prerequisites), 'requiredPrerequisites', modules.resolve_prereqs(m.required_prerequisites), 'deContent', jsonb_build_object('learningOutcome', m.learning_outcome_de, 'moduleContent', m.module_content_de, 'learningMethods', m.learning_methods_de, 'literature', m.literature_de, 'particularities', m.particularities_de), 'enContent', jsonb_build_object('learningOutcome', m.learning_outcome_en, 'moduleContent', m.module_content_en, 'learningMethods', m.learning_methods_en, 'literature', m.literature_en, 'particularities', m.particularities_en), 'moduleManagement', resp.module_management, 'lecturer', resp.lecturer, 'assessments', modules.resolve_assessment_methods(m.id), 'poMandatory', po.po_mandatory, 'poOptional', po.po_optional, 'moduleRelation', modules.resolve_module_relation(m.id), 'attendanceRequirement', m.attendance_requirement, 'assessmentPrerequisite', m.assessment_prerequisite)
+  FROM
+    modules.module AS m
+    JOIN core.module_type AS mt ON mt.id = m.module_type
+    JOIN core.language AS lng ON lng.id = m.language
+    JOIN core.season AS ssn ON ssn.id = m.season
+    JOIN core.status AS sts ON sts.id = m.status
+    JOIN core.location AS loc ON loc.id = m.location
+    JOIN core.identity AS fe ON fe.id = m.first_examiner
+    JOIN core.identity AS se ON se.id = m.second_examiner
+    CROSS JOIN modules.resolve_responsibilities(m.id) AS resp
+  CROSS JOIN modules.resolve_po_relationships(m.id) AS po
+WHERE
+  m.id = module_id;
 $$;
 
 -- Derives the public workflow state of a module draft from its git and review
@@ -294,190 +234,136 @@ CREATE OR REPLACE FUNCTION modules.get_modules_for_user(campus_id_param text)
   STABLE
   AS $$
   SELECT
-    coalesce(json_agg(modules.build_module_info_json(kind = 'inherited', m, cm, md, po_mandatory, po_optional))::jsonb, '[]'::jsonb)
-  FROM(
+    coalesce(json_agg(modules.build_module_info_json(p.kind = 'inherited', m, cm, md, coalesce(cm.module_mandatory_pos,(
+              SELECT
+                array_agg(DISTINCT po)
+              FROM modules.module_po_mandatory
+              WHERE
+                module = m.id)), coalesce(cm.module_optional_pos,(
+                SELECT
+                  array_agg(DISTINCT po)
+                FROM modules.module_po_optional
+                WHERE
+                  module = m.id)))
+          ORDER BY p.module)::jsonb, '[]'::jsonb)
+  FROM
     -- p.module has always a valid module id which is either linked to m, cm or md
-    SELECT DISTINCT ON(p.module)
-      p.kind,
-      m,
-      cm,
-      md,
-      CASE WHEN cm IS NOT NULL THEN
-        cm.module_mandatory_pos
-      ELSE
-(
-          SELECT
-            array_agg(DISTINCT mpm.po)
-          FROM
-            modules.module_po_mandatory mpm
-          WHERE
-            mpm.module = m.id)
-      END AS po_mandatory,
-      CASE WHEN cm IS NOT NULL THEN
-        cm.module_optional_pos
-      ELSE
-(
-          SELECT
-            array_agg(DISTINCT mpo.po)
-          FROM
-            modules.module_po_optional mpo
-          WHERE
-            mpo.module = m.id)
-      END AS po_optional
-    FROM
-      modules.module_update_permission p
-    LEFT JOIN modules.module m ON p.module = m.id
-    LEFT JOIN modules.created_module_in_draft cm ON p.module = cm.module
-    LEFT JOIN modules.module_draft md ON p.module = md.module
-  WHERE
-    p.campus_id = campus_id_param) AS subquery(kind,
-    m,
-    cm,
-    md)
+    modules.module_update_permission p
+  LEFT JOIN modules.module m ON p.module = m.id
+  LEFT JOIN modules.created_module_in_draft cm ON p.module = cm.module
+  LEFT JOIN modules.module_draft md ON p.module = md.module
+WHERE
+  p.campus_id = campus_id_param
 $$;
 
--- Returns the modules relevant to the requested POs across preview-only drafts,
--- published modules, and published modules with draft metadata. The query
--- precomputes PO matches so callers do not rescan every module per request.
+-- PO relations of the modules, mandatory and optional.
+CREATE OR REPLACE VIEW modules.module_po AS
+SELECT
+  module,
+  po,
+  specialization,
+  recommended_semester,
+  TRUE AS mandatory,
+  NULL::uuid AS instance_of
+FROM
+  modules.module_po_mandatory
+UNION ALL
+SELECT
+  module,
+  po,
+  specialization,
+  recommended_semester,
+  FALSE,
+  instance_of
+FROM
+  modules.module_po_optional;
+
+-- Created modules store a specialization id in place of its base PO id.
+CREATE OR REPLACE VIEW modules.created_module_po AS
+SELECT
+  created.module,
+  full_po.id,
+  spec.po
+FROM
+  modules.created_module_in_draft created
+  CROSS JOIN unnest(created.module_mandatory_pos || created.module_optional_pos) AS full_po(id)
+  LEFT JOIN core.specialization spec ON spec.id = full_po.id;
+
+CREATE OR REPLACE VIEW modules.draft_po AS
+SELECT
+  draft.module,
+  entry.value ->> 'po' AS po
+FROM
+  modules.module_draft draft
+  CROSS JOIN jsonb_each(draft.module_json #> '{metadata,po}') AS kind(name,
+    entries)
+  CROSS JOIN jsonb_array_elements(kind.entries) AS entry(value)
+WHERE
+  kind.name IN ('mandatory', 'optional');
+
+-- Draft POs supersede live POs in the list. Created modules take precedence over published ones.
 CREATE OR REPLACE FUNCTION modules.get_modules_for_po(pos_param text[])
-  RETURNS jsonb STABLE
+  RETURNS jsonb
   LANGUAGE sql
+  STABLE
   AS $$
-  WITH requested_pos AS(
+  WITH live AS(
     SELECT
-      po_id
+      module,
+      array_agg(DISTINCT po) FILTER(WHERE mandatory) AS po_mandatory,
+      array_agg(DISTINCT po) FILTER(WHERE NOT mandatory) AS po_optional,
+      bool_or(po = ANY(pos_param)
+        OR specialization = ANY(pos_param)) AS requested
     FROM
-      unnest(pos_param) AS po_id
-    WHERE
-      po_id IS NOT NULL
-),
-created_modules AS(
-  SELECT DISTINCT ON(cm.module)
-    NULL::modules.module AS m,
-    cm,
-    md,
-    cm.module_mandatory_pos AS po_mandatory,
-    cm.module_optional_pos AS po_optional
-  FROM
-    requested_pos
-    JOIN modules.created_module_in_draft cm ON(EXISTS(
-        SELECT
-          1
-        FROM
-          unnest(cm.module_mandatory_pos) AS e(el)
-        WHERE
-          el LIKE po_id || '%')
-        OR EXISTS(
-          SELECT
-            1
-          FROM
-            unnest(cm.module_optional_pos) AS e(el)
-          WHERE
-            el LIKE po_id || '%'))
-        LEFT JOIN modules.module_draft md ON md.module = cm.module
-),
-draft_matching_modules AS(
-  SELECT DISTINCT
-    md.module
-  FROM
-    requested_pos
-    JOIN modules.module_draft md ON(EXISTS(
-        SELECT
-          1
-        FROM
-          jsonb_array_elements(md.module_json -> 'metadata' -> 'po' -> 'mandatory') AS mandatory_po
-        WHERE
-          mandatory_po ->> 'po' LIKE po_id || '%')
-        OR EXISTS(
-          SELECT
-            1
-          FROM
-            jsonb_array_elements(md.module_json -> 'metadata' -> 'po' -> 'optional') AS optional_po
-          WHERE
-            optional_po ->> 'po' LIKE po_id || '%'))
-),
-live_matching_modules AS(
-  SELECT DISTINCT
-    mpm.module
-  FROM
-    requested_pos
-    JOIN modules.module_po_mandatory mpm ON mpm.specialization = po_id
-      OR mpm.po = po_id
-    UNION
-    SELECT DISTINCT
-      mpo.module
-    FROM
-      requested_pos
-    JOIN modules.module_po_optional mpo ON mpo.specialization = po_id
-      OR mpo.po = po_id
-),
-published_candidate_modules AS(
+      modules.module_po
+    GROUP BY
+      module
+)
   SELECT
-    module
-  FROM
-    draft_matching_modules
-  UNION
-  SELECT
-    module
-  FROM
-    live_matching_modules
-),
-published_modules AS(
-  SELECT DISTINCT ON(m.id)
-    m,
-    NULL::modules.created_module_in_draft AS cm,
-    md,
-    mpm_agg.po_mandatory AS po_mandatory,
-    mpo_agg.po_optional AS po_optional
-  FROM
-    published_candidate_modules pcm
-  JOIN modules.module m ON m.id = pcm.module
-    LEFT JOIN modules.module_draft md ON md.module = m.id
-    LEFT JOIN draft_matching_modules dmm ON dmm.module = m.id
-    LEFT JOIN live_matching_modules lmm ON lmm.module = m.id
-    LEFT JOIN LATERAL(
-      SELECT
-        array_agg(DISTINCT mpm.po) AS po_mandatory
-      FROM
-        modules.module_po_mandatory mpm
-      WHERE
-        mpm.module = m.id) mpm_agg ON TRUE
-    LEFT JOIN LATERAL(
-      SELECT
-        array_agg(DISTINCT mpo.po) AS po_optional
-      FROM
-        modules.module_po_optional mpo
-      WHERE
-        mpo.module = m.id) mpo_agg ON TRUE
-    WHERE
-      NOT EXISTS(
-        SELECT
-          1
-        FROM
-          modules.created_module_in_draft cm
-        WHERE
-          cm.module = m.id)
-        AND(md.module IS NOT NULL
-          AND dmm.module IS NOT NULL
-          OR md.module IS NULL
-          AND lmm.module IS NOT NULL))
-  SELECT
-    CASE WHEN pos_param IS NULL
-      OR array_length(pos_param, 1) IS NULL THEN
-      '[]'::jsonb
-    ELSE
-      coalesce(json_agg(modules.build_module_info_json(FALSE, m, cm, md, po_mandatory, po_optional))::jsonb, '[]'::jsonb)
-    END
+    coalesce(jsonb_agg(matching.info ORDER BY matching.id), '[]')
   FROM(
     SELECT
-      *
+      cm.module,
+      modules.build_module_info_json(FALSE, NULL, cm, md, cm.module_mandatory_pos, cm.module_optional_pos)
     FROM
-      created_modules
-    UNION
+      modules.created_module_in_draft cm
+    LEFT JOIN modules.module_draft md ON md.module = cm.module
+  WHERE
+    EXISTS(
+      SELECT
+      FROM
+        modules.created_module_po created
+      WHERE
+        created.module = cm.module
+        AND(created.id = ANY(pos_param)
+          OR created.po = ANY(pos_param)))
+    UNION ALL
     SELECT
-      *
+      m.id,
+      modules.build_module_info_json(FALSE, m, NULL, md, live.po_mandatory, live.po_optional)
     FROM
-      published_modules) AS distinct_modules;
+      modules.module m
+    LEFT JOIN modules.module_draft md ON md.module = m.id
+    LEFT JOIN live ON live.module = m.id
+  WHERE
+    CASE WHEN md.module IS NULL THEN
+      live.requested
+    ELSE
+      EXISTS(
+        SELECT
+        FROM
+          modules.draft_po draft
+        WHERE
+          draft.module = md.module
+          AND draft.po = ANY(pos_param))
+  END
+  AND NOT EXISTS(
+    SELECT
+    FROM
+      modules.created_module_in_draft cm
+    WHERE
+      cm.module = m.id)) AS matching(id,
+    info)
 $$;
 
 -- Answers whether a module belongs to any of the requested base POs across live,
@@ -489,85 +375,28 @@ CREATE OR REPLACE FUNCTION modules.module_of_po(module_param uuid, pos_param tex
   STABLE
   AS $$
   SELECT
-    CASE WHEN module_param IS NULL
-      OR pos_param IS NULL
-      OR array_length(pos_param, 1) IS NULL THEN
-      FALSE
-    ELSE
-      EXISTS(
-        SELECT
-          1
-        FROM
-          unnest(pos_param) AS po_id
-        WHERE
-          po_id IS NOT NULL
-          AND(
-            -- Check mandatory PO relationships
-            EXISTS(
-              SELECT
-                1
-              FROM
-                modules.module_po_mandatory
-              WHERE
-                module = module_param
-                AND po = po_id)
-              OR
-              -- Check optional PO relationships
-              EXISTS(
-                SELECT
-                  1
-                FROM
-                  modules.module_po_optional
-                WHERE
-                  module = module_param
-                  AND po = po_id)
-                OR
-                -- Check module_draft
-                EXISTS(
-                  SELECT
-                    1
-                  FROM
-                    modules.module_draft
-                  WHERE
-                    module = module_param
-                    AND(EXISTS(
-                        SELECT
-                          1
-                        FROM
-                          jsonb_array_elements(module_json -> 'metadata' -> 'po' -> 'mandatory') AS elem
-                        WHERE(elem ->> 'po')
-                        LIKE po_id || '%')
-                      OR EXISTS(
-                        SELECT
-                          1
-                        FROM
-                          jsonb_array_elements(module_json -> 'metadata' -> 'po' -> 'optional') AS elem
-                        WHERE(elem ->> 'po')
-                        LIKE po_id || '%')))
-                  OR
-                  -- Check created module in draft
-                  EXISTS(
-                    SELECT
-                      1
-                    FROM
-                      modules.created_module_in_draft
-                    WHERE
-                      module = module_param
-                      AND(EXISTS(
-                          SELECT
-                            1
-                          FROM
-                            unnest(module_mandatory_pos) AS full_po_id
-                          WHERE
-                            full_po_id LIKE po_id || '%')
-                          OR EXISTS(
-                            SELECT
-                              1
-                            FROM
-                              unnest(module_optional_pos) AS full_po_id
-                            WHERE
-                              full_po_id LIKE po_id || '%')))))
-    END;
+    EXISTS(
+      SELECT
+      FROM
+        modules.module_po
+      WHERE
+        module = module_param
+        AND po = ANY(pos_param))
+    OR EXISTS(
+      SELECT
+      FROM
+        modules.draft_po draft
+      WHERE
+        draft.module = module_param
+        AND draft.po = ANY(pos_param))
+    OR EXISTS(
+      SELECT
+      FROM
+        modules.created_module_po created
+      WHERE
+        created.module = module_param
+        AND(created.id = ANY(pos_param)
+          OR created.po = ANY(pos_param)));
 $$;
 
 -- Summarizes dashboard-level privilege and review counters for a user/campus
@@ -661,61 +490,50 @@ CREATE OR REPLACE FUNCTION modules.get_generic_module_options(module_id uuid)
       instance_of = module_id) AS m;
 $$;
 
--- Exposes core module management metadata for callers that need the full module
--- set. Hot schedule entry functions below aggregate this only for the modules
--- present in each result set.
-CREATE OR REPLACE VIEW modules.module_core_raw AS
-SELECT
-  m.id,
-  m.title,
-  m.abbrev,
-  COALESCE(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'label', CASE WHEN i.kind = 'person' THEN
-          i.lastname
-        ELSE
-          i.title
-        END, 'abbreviation', CASE WHEN i.kind = 'person' THEN
-          i.abbreviation
-        ELSE
-          i.id
-        END)) FILTER (WHERE i.id IS NOT NULL), '[]'::jsonb) AS module_management
-FROM
-  modules.module m
-  LEFT JOIN modules.module_responsibility mr ON m.id = mr.module
-    AND mr.responsibility_type = 'module_management'
-  LEFT JOIN core.identity i ON mr.identity = i.id
-GROUP BY
-  m.id;
-
-DROP FUNCTION IF EXISTS schedule.course_refs(uuid[]);
-
 -- Returns the schedule entries with the name and abbreviation of their course,
 -- rooms and lecturers, which are resolved once per distinct combination, since
 -- series repeat them. Unknown rooms and lecturers are left out. Modules,
 -- managers and teaching units come from courses.course_options().
--- NOTE: get_schedule_entry_drafts(uuid[]) is the same for drafts, keep both in
--- sync.
+-- p_drafts selects the drafts instead of the live entries.
 DROP FUNCTION IF EXISTS schedule.get_schedule_entries(uuid[]);
 
-CREATE FUNCTION schedule.get_schedule_entries(p_ids uuid[])
+CREATE OR REPLACE FUNCTION schedule.get_schedule_entries(p_ids uuid[], p_drafts boolean DEFAULT FALSE)
   RETURNS json
   LANGUAGE sql
   STABLE
   AS $$
   WITH entry AS(
     SELECT
-      entry.id,
-      entry.series_id,
-      entry."start",
-      entry."end",
-      entry.course_type,
-      entry.course,
-      entry.rooms,
-      entry.lecturer,
-      entry.po
+      live.id,
+      live.series_id,
+      live."start",
+      live."end",
+      live.course_type,
+      live.course,
+      live.rooms,
+      live.lecturer,
+      live.po
     FROM
-      schedule.schedule_entry entry
+      schedule.schedule_entry live
     WHERE
-      entry.id = ANY(p_ids)
+      NOT p_drafts
+      AND live.id = ANY(p_ids)
+    UNION ALL
+    SELECT
+      draft.id,
+      draft.series_id,
+      draft."start",
+      draft."end",
+      draft.course_type,
+      draft.course,
+      draft.rooms,
+      draft.lecturer,
+      draft.po
+    FROM
+      schedule.schedule_entry_draft draft
+    WHERE
+      p_drafts
+      AND draft.id = ANY(p_ids)
 ),
 room_set AS MATERIALIZED(
   SELECT
@@ -806,98 +624,7 @@ CREATE FUNCTION schedule.get_schedule_entries(p_start timestamp, p_end timestamp
           AND entry."end" <= p_end))
 $$;
 
--- Returns the schedule entry drafts like get_schedule_entries(uuid[]).
 DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid[]);
-
-CREATE FUNCTION schedule.get_schedule_entry_drafts(p_ids uuid[])
-  RETURNS json
-  LANGUAGE sql
-  STABLE
-  AS $$
-  WITH entry AS(
-    SELECT
-      draft.id,
-      draft.series_id,
-      draft."start",
-      draft."end",
-      draft.course_type,
-      draft.course,
-      draft.rooms,
-      draft.lecturer,
-      draft.po
-    FROM
-      schedule.schedule_entry_draft draft
-    WHERE
-      draft.id = ANY(p_ids)
-),
-room_set AS MATERIALIZED(
-  SELECT
-    room_set.rooms,
-(
-      SELECT
-        coalesce(
-          json_agg(
-            json_build_object(
-              'id', room.id, 'abbrev', room.abbrev
-) ORDER BY room_id.position
-), '[]'
-)
-      FROM
-        unnest(
-          room_set.rooms
-) WITH ORDINALITY room_id( id, position
-)
-        JOIN core.room room ON room.id = room_id.id
-) AS json
-    FROM(
-      SELECT DISTINCT
-        entry.rooms
-      FROM
-        entry
-) room_set
-),
-    lecturer_set AS MATERIALIZED(
-      SELECT
-        lecturer_set.lecturer,
-(
-          SELECT
-            coalesce(
-              json_agg(
-                json_build_object(
-                  'id', identity.id, 'label', CASE WHEN identity.kind = 'person' THEN
-                    identity.lastname
-                  ELSE
-                    identity.title
-                  END, 'abbreviation', CASE WHEN identity.kind = 'person' THEN
-                    identity.abbreviation
-                  ELSE
-                    identity.id
-                  END
-) ORDER BY identity_id.position
-), '[]'
-)
-          FROM
-            unnest(
-              lecturer_set.lecturer
-) WITH ORDINALITY identity_id( id, position
-)
-            JOIN core.identity IDENTITY ON identity.id = identity_id.id
-) AS json
-        FROM(
-          SELECT DISTINCT
-            entry.lecturer
-          FROM
-            entry
-) lecturer_set
-)
-      SELECT
-        coalesce(json_agg(json_build_object('id', entry.id, 'seriesId', entry.series_id, 'start', entry."start", 'end', entry."end", 'courseType', entry.course_type, 'rooms', room_set.json, 'lecturer', lecturer_set.json, 'course', course.id, 'courseName', course.name, 'courseAbbrev', course.abbrev, 'po', entry.po)), '[]')
-    FROM
-      entry
-      JOIN courses.course course ON course.id = entry.course
-      JOIN room_set ON room_set.rooms = entry.rooms
-      JOIN lecturer_set ON lecturer_set.lecturer = entry.lecturer
-$$;
 
 -- Returns the drafts of the plan draft like get_schedule_entries(timestamp,
 -- timestamp).
@@ -909,7 +636,7 @@ CREATE FUNCTION schedule.get_schedule_entry_drafts(p_plan_draft uuid, p_start ti
   STABLE
   AS $$
   SELECT
-    schedule.get_schedule_entry_drafts(ARRAY(
+    schedule.get_schedule_entries(ARRAY(
         SELECT
           draft.id
         FROM schedule.schedule_entry_draft draft
@@ -917,11 +644,8 @@ CREATE FUNCTION schedule.get_schedule_entry_drafts(p_plan_draft uuid, p_start ti
           draft.plan_draft = p_plan_draft
           AND draft."start" >= p_start
           AND draft."start" < p_end
-          AND draft."end" <= p_end))
+          AND draft."end" <= p_end), TRUE)
 $$;
-
--- overload of older versions
-DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid);
 
 -- Produces the compact module catalog payload used by module list endpoints.
 -- When include_drafts is true, created-in-draft previews are merged with live
@@ -930,62 +654,53 @@ DROP FUNCTION IF EXISTS schedule.get_schedule_entry_drafts(uuid);
 CREATE OR REPLACE FUNCTION modules.module_core(include_drafts boolean)
   RETURNS jsonb
   LANGUAGE sql
-  STABLE PARALLEL SAFE
+  STABLE
   AS $$
   SELECT
-    coalesce(jsonb_agg(module_json ORDER BY title), '[]'::jsonb)
-  FROM( SELECT DISTINCT ON(id)
-      id,
-      title,
-      module_json
-    FROM(
-      -- Live modules (priority 0)
-      SELECT
-        m.id,
-        0 AS src_rank,
-        m.title,
-        jsonb_build_object('id', m.id, 'title', m.title, 'abbreviation', m.abbrev, 'moduleManagement', coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'lastname', CASE WHEN i.kind = 'person' THEN
-                  i.lastname
-                ELSE
-                  i.title
-                END, 'firstname', CASE WHEN i.kind = 'person' THEN
-                  i.firstname
-                ELSE
-                  NULL
-                END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb), 'ects', m.ects, 'isLive', TRUE) AS module_json
-      FROM
-        modules.module m
-      LEFT JOIN modules.module_responsibility mr ON mr.module = m.id
-        AND mr.responsibility_type = 'module_management'
-    LEFT JOIN core.identity i ON i.id = mr.identity
-  GROUP BY
-    m.id
-  UNION ALL
-  -- Draft modules (priority 1, only when requested)
-  SELECT
-    cmd.module AS id,
-    1 AS src_rank,
-    cmd.module_title AS title,
-    jsonb_build_object('id', cmd.module, 'title', cmd.module_title, 'abbreviation', cmd.module_abbrev, 'moduleManagement', coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'lastname', CASE WHEN i.kind = 'person' THEN
-              i.lastname
-            ELSE
-              i.title
-            END, 'firstname', CASE WHEN i.kind = 'person' THEN
-              i.firstname
-            ELSE
-              NULL
-            END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb), 'ects', cmd.module_ects, 'isLive', FALSE) AS module_json
-  FROM
-    modules.created_module_in_draft cmd
-  LEFT JOIN LATERAL unnest(cmd.module_management) AS mgmt_id ON TRUE
-  LEFT JOIN core.identity i ON i.id = mgmt_id
+    coalesce(jsonb_agg(module_json ORDER BY title, id), '[]'::jsonb)
+  FROM(
+    SELECT
+      m.id,
+      m.title,
+      jsonb_build_object('id', m.id, 'title', m.title, 'abbreviation', m.abbrev, 'moduleManagement', coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'lastname', CASE WHEN i.kind = 'person' THEN
+                i.lastname
+              ELSE
+                i.title
+              END, 'firstname', CASE WHEN i.kind = 'person' THEN
+                i.firstname
+              END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb), 'ects', m.ects, 'isLive', TRUE) AS module_json
+    FROM
+      modules.module m
+    LEFT JOIN modules.module_responsibility mr ON mr.module = m.id
+      AND mr.responsibility_type = 'module_management'
+  LEFT JOIN core.identity i ON i.id = mr.identity
+GROUP BY
+  m.id
+UNION ALL
+SELECT
+  cmd.module,
+  cmd.module_title,
+  jsonb_build_object('id', cmd.module, 'title', cmd.module_title, 'abbreviation', cmd.module_abbrev, 'moduleManagement', coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'lastname', CASE WHEN i.kind = 'person' THEN
+            i.lastname
+          ELSE
+            i.title
+          END, 'firstname', CASE WHEN i.kind = 'person' THEN
+            i.firstname
+          END)) FILTER(WHERE i.id IS NOT NULL), '[]'::jsonb), 'ects', cmd.module_ects, 'isLive', FALSE)
+FROM
+  modules.created_module_in_draft cmd
+  LEFT JOIN unnest(cmd.module_management) AS manager(id) ON TRUE
+  LEFT JOIN core.identity i ON i.id = manager.id
 WHERE
   include_drafts
-GROUP BY
-  cmd.module) combined
-ORDER BY
-  id,
-  src_rank) sub;
+  AND NOT EXISTS(
+    SELECT
+    FROM
+      modules.module m
+    WHERE
+      m.id = cmd.module)
+  GROUP BY
+    cmd.module) catalog;
 $$;
 
 -- Returns the bookings with creator, rooms and lecturers, and teaching bookings
@@ -1073,47 +788,25 @@ CREATE OR REPLACE FUNCTION exams.exam_list_options(po_id text)
   LANGUAGE sql
   STABLE
   AS $$
-  WITH rel AS(
+  WITH candidate AS(
     SELECT
-      module,
-      specialization,
-      recommended_semester,
-      TRUE AS mandatory,
-      NULL::uuid AS instance_of
+      coalesce(relation.parent, rel.module) AS id,
+      jsonb_agg(DISTINCT jsonb_build_object('po', po_id, 'specialization', rel.specialization, 'recommendedSemester', rel.recommended_semester, 'mandatory', rel.mandatory, 'instanceOf', rel.instance_of)) AS po,
+      bool_or(rel.mandatory) AS mandatory,
+      -- a scalar subquery instead of a lateral unnest, whose row estimate inflates the following joins
+      coalesce(min((
+          SELECT
+            min(semester)
+          FROM unnest(rel.recommended_semester) AS semester)), 2147483647) AS semester,
+      array_agg(relation.child) FILTER(WHERE relation.child IS NOT NULL) AS children
     FROM
-      modules.module_po_mandatory
-    WHERE
-      po = po_id
-    UNION ALL
-    SELECT
-      module,
-      specialization,
-      recommended_semester,
-      FALSE,
-      instance_of
-    FROM
-      modules.module_po_optional
-    WHERE
-      po = po_id
-),
-candidate AS(
-  SELECT
-    coalesce(relation.parent, rel.module) AS id,
-    jsonb_agg(DISTINCT jsonb_build_object('po', po_id, 'specialization', rel.specialization, 'recommendedSemester', rel.recommended_semester, 'mandatory', rel.mandatory, 'instanceOf', rel.instance_of)) AS po,
-    bool_or(rel.mandatory) AS mandatory,
-    -- a scalar subquery instead of a lateral unnest, whose row estimate inflates the following joins
-    coalesce(min((
-        SELECT
-          min(semester)
-        FROM unnest(rel.recommended_semester) AS semester)), 2147483647) AS semester,
-    array_agg(relation.child) FILTER(WHERE relation.child IS NOT NULL) AS children
-  FROM
-    rel
+      modules.module_po rel
     LEFT JOIN modules.module_relation relation ON relation.child = rel.module
     LEFT JOIN modules.module child ON child.id = relation.child
   WHERE
-    relation.child IS NULL
-    OR child.status = 'active'
+    rel.po = po_id
+    AND(relation.child IS NULL
+      OR child.status = 'active')
   GROUP BY
     1
 ),
@@ -1202,18 +895,8 @@ related AS(
   SELECT
     po_relation.po,
     coalesce(relation.parent, po_relation.module) AS module
-  FROM(
-    SELECT
-      po,
-      module
-    FROM
-      modules.module_po_mandatory
-    UNION ALL
-    SELECT
-      po,
-      module
-    FROM
-      modules.module_po_optional) po_relation
+  FROM
+    modules.module_po po_relation
     LEFT JOIN modules.module_relation relation ON relation.child = po_relation.module
   WHERE
     coalesce(relation.parent, po_relation.module) IN(
@@ -1422,6 +1105,21 @@ FROM
   LEFT JOIN exam_methods ON exam_methods.exam = selected.id
 $$;
 
+-- Modules with own exams and courses, i.e. neither generic nor child modules.
+CREATE OR REPLACE VIEW modules.owning_module AS
+SELECT
+  module.id
+FROM
+  modules.module module
+WHERE
+  module.module_type <> 'generic_module'
+  AND NOT EXISTS (
+    SELECT
+    FROM
+      modules.module_relation relation
+    WHERE
+      relation.child = module.id);
+
 -- Returns the active modules with own exams (neither generic nor child
 -- modules) without any exam, sorted by title and id.
 CREATE OR REPLACE FUNCTION exams.modules_without_exam()
@@ -1434,22 +1132,16 @@ CREATE OR REPLACE FUNCTION exams.modules_without_exam()
       ORDER BY module.title, module.id), '[]')::jsonb
   FROM
     modules.module module
+    JOIN modules.owning_module own ON own.id = module.id
     JOIN core.identity examiner ON examiner.id = module.first_examiner
   WHERE
     module.status = 'active'
-    AND module.module_type <> 'generic_module'
     AND NOT EXISTS(
       SELECT
       FROM
-        modules.module_relation relation
+        exams.exam_module assignment
       WHERE
-        relation.child = module.id)
-      AND NOT EXISTS(
-        SELECT
-        FROM
-          exams.exam_module assignment
-        WHERE
-          assignment.module = module.id)
+        assignment.module = module.id)
 $$;
 
 -- Returns the title of a live module and its exams with all their modules,
@@ -1463,17 +1155,12 @@ CREATE OR REPLACE FUNCTION exams.module_exams(p_module uuid)
   WITH OWNER AS(
     SELECT
       module.title,
-      module.module_type <> 'generic_module'
-      AND NOT EXISTS(
-        SELECT
-        FROM
-          modules.module_relation relation
-        WHERE
-          relation.child = module.id) AS has_own_exams
+      own.id IS NOT NULL AS has_own_exams
     FROM
       modules.module module
-    WHERE
-      module.id = p_module
+    LEFT JOIN modules.owning_module own ON own.id = module.id
+  WHERE
+    module.id = p_module
 )
 SELECT
   jsonb_build_object('title', owner.title, 'hasOwnExams', owner.has_own_exams, 'exams', CASE WHEN owner.has_own_exams THEN
@@ -1499,48 +1186,53 @@ FROM
   OWNER
 $$;
 
--- Reconciles the exam assignments of the given live modules after a module
--- sync or deletion changed their types or relations. p_owning are those that
--- had own exams before. Modules without own exams lose their assignments,
--- modules that gained own exams get an exam named after them unless they are
--- assigned already, and the others keep their assignments, even none.
-CREATE OR REPLACE FUNCTION exams.reconcile_module_exams(p_modules uuid[], p_owning uuid[])
+DROP FUNCTION IF EXISTS exams.reconcile_module_exams(uuid[], uuid[]);
+
+DROP FUNCTION IF EXISTS courses.reconcile_module_courses(uuid[], uuid[]);
+
+-- Reconciles the exam and course assignments of the given live modules after a
+-- module sync or deletion changed their types or relations. p_owning are those
+-- that had own exams and courses before. Modules without own ones lose their
+-- assignments, modules that gained own ones get an exam and a course over the
+-- whole semester named after them unless they are assigned already, and the
+-- others keep their assignments, even none.
+CREATE OR REPLACE FUNCTION modules.reconcile_exams_and_courses(p_modules uuid[], p_owning uuid[])
   RETURNS void
   LANGUAGE sql
   AS $$
-  DELETE FROM exams.exam_module assignment USING modules.module module
-WHERE module.id = assignment.module
-  AND module.id = ANY(p_modules)
-  AND(module.module_type = 'generic_module'
-    OR EXISTS(
+  DELETE FROM exams.exam_module assignment
+  WHERE assignment.module = ANY(p_modules)
+    AND NOT EXISTS(
       SELECT
       FROM
-        modules.module_relation relation
+        modules.owning_module OWNER
       WHERE
-        relation.child = module.id));
-  WITH gained AS(
-    SELECT
-      gen_random_uuid() AS exam,
-      module.id AS module,
-      module.title
-    FROM
-      modules.module module
-    WHERE
-      module.id = ANY(p_modules)
-      AND module.id <> ALL(p_owning)
-      AND module.module_type <> 'generic_module'
+        owner.id = assignment.module);
+    DELETE FROM courses.course_module assignment
+    WHERE assignment.module = ANY(p_modules)
       AND NOT EXISTS(
         SELECT
         FROM
-          modules.module_relation relation
+          modules.owning_module OWNER
         WHERE
-          relation.child = module.id)
-        AND NOT EXISTS(
-          SELECT
-          FROM
-            exams.exam_module assignment
-          WHERE
-            assignment.module = module.id)
+          owner.id = assignment.module);
+      WITH gained AS(
+        SELECT
+          gen_random_uuid() AS exam,
+          module.id AS module,
+          module.title
+        FROM
+          modules.module module
+          JOIN modules.owning_module OWNER ON owner.id = module.id
+        WHERE
+          module.id = ANY(p_modules)
+          AND module.id <> ALL(p_owning)
+          AND NOT EXISTS(
+            SELECT
+            FROM
+              exams.exam_module assignment
+            WHERE
+              assignment.module = module.id)
 ),
 created AS(
 INSERT INTO exams.exam(id, name)
@@ -1552,6 +1244,40 @@ INSERT INTO exams.exam(id, name)
 INSERT INTO exams.exam_module(exam, module)
 SELECT
   exam,
+  module
+FROM
+  gained;
+  WITH gained AS(
+    SELECT
+      gen_random_uuid() AS course,
+      module.id AS module,
+      module.title,
+      module.abbrev
+    FROM
+      modules.module module
+      JOIN modules.owning_module OWNER ON owner.id = module.id
+    WHERE
+      module.id = ANY(p_modules)
+      AND module.id <> ALL(p_owning)
+      AND NOT EXISTS(
+        SELECT
+        FROM
+          courses.course_module assignment
+        WHERE
+          assignment.module = module.id)
+),
+created AS(
+INSERT INTO courses.course(id, name, abbrev, phase)
+  SELECT
+    course,
+    title,
+    abbrev,
+    'full'
+  FROM
+    gained)
+INSERT INTO courses.course_module(course, module)
+SELECT
+  course,
   module
 FROM
   gained;
@@ -1696,25 +1422,6 @@ related AS(
     JOIN modules.module child ON child.id = relation.child
   WHERE
     child.status = 'active'
-),
-po_relation AS(
-  SELECT
-    module,
-    po,
-    specialization,
-    recommended_semester,
-    TRUE AS mandatory
-  FROM
-    modules.module_po_mandatory
-  UNION ALL
-  SELECT
-    module,
-    po,
-    specialization,
-    recommended_semester,
-    FALSE
-  FROM
-    modules.module_po_optional
 )
 SELECT
   related.exam,
@@ -1722,7 +1429,7 @@ SELECT
   jsonb_agg(DISTINCT jsonb_build_object('po', po_relation.po, 'specialization', po_relation.specialization, 'recommendedSemester', po_relation.recommended_semester, 'mandatory', po_relation.mandatory))
 FROM
   related
-  JOIN po_relation ON po_relation.module = related.module
+  JOIN modules.module_po po_relation ON po_relation.module = related.module
   JOIN core.po valid_po ON valid_po.id = po_relation.po
 WHERE
   valid_po.date_from <= now()
@@ -1982,20 +1689,13 @@ selected AS(
     AND entry."end" > p_from
   END
 ),
-selected_exam AS(
-  SELECT DISTINCT
-    selected.exam
-  FROM
-    selected
-),
 exam_po AS(
   SELECT
     *
   FROM
-    exams.exam_po_relations(ARRAY(
-        SELECT
-          selected_exam.exam
-        FROM selected_exam))
+    exams.exam_po_relations(ARRAY( SELECT DISTINCT
+          selected.exam
+        FROM selected))
 ),
 -- only active modules of POs valid today, see exams.exam_po_relations
 exam_module AS(
@@ -2067,31 +1767,18 @@ allocation AS(
         p_plan IS NULL
         AND live_room.exam_entry = selected.id) AS allocated
 ),
-first_examiner AS(
-  SELECT
-    identity.id,
-    core.identity_ref(IDENTITY) AS ref
-  FROM
-    core.identity IDENTITY
-  WHERE
-    identity.id IN(
-      SELECT
-        exam_module.first_examiner
-      FROM
-        exam_module)
-),
 exam_modules AS(
   SELECT
     exam_module.exam,
     json_agg(
       CASE WHEN p_plan IS NULL THEN
-        json_build_object('id', exam_module.id, 'title', exam_module.title, 'abbrev', exam_module.abbrev, 'ects', exam_module.ects, 'firstExaminer', first_examiner.ref)
+        json_build_object('id', exam_module.id, 'title', exam_module.title, 'abbrev', exam_module.abbrev, 'ects', exam_module.ects, 'firstExaminer', core.identity_ref(examiner))
       ELSE
-        json_build_object('id', exam_module.id, 'title', exam_module.title, 'abbrev', exam_module.abbrev, 'ects', exam_module.ects, 'firstExaminer', first_examiner.ref, 'assessmentMethods', coalesce(method.methods, '{}'))
+        json_build_object('id', exam_module.id, 'title', exam_module.title, 'abbrev', exam_module.abbrev, 'ects', exam_module.ects, 'firstExaminer', core.identity_ref(examiner), 'assessmentMethods', coalesce(method.methods, '{}'))
       END ORDER BY exam_module.title, exam_module.id) AS modules
   FROM
     exam_module
-    LEFT JOIN first_examiner ON first_examiner.id = exam_module.first_examiner
+    JOIN core.identity examiner ON examiner.id = exam_module.first_examiner
     LEFT JOIN method ON method.module = exam_module.id
   GROUP BY
     exam_module.exam
@@ -2574,81 +2261,14 @@ CREATE OR REPLACE FUNCTION courses.modules_without_course()
         SELECT
           module.id
         FROM modules.module module
+        JOIN modules.owning_module own ON own.id = module.id
         WHERE
           module.status = 'active'
-          AND module.module_type <> 'generic_module'
           AND NOT EXISTS(
             SELECT
-            FROM modules.module_relation relation
-            WHERE
-              relation.child = module.id)
-            AND NOT EXISTS(
-              SELECT
-              FROM courses.course_module assignment
+            FROM courses.course_module assignment
             WHERE
               assignment.module = module.id))) module_ref
-$$;
-
--- Reconciles the course assignments of the given live modules after a module
--- sync or deletion changed their types or relations. p_owning are those that
--- had own courses before. Modules without own courses (generic or child
--- modules) lose their assignments, modules that gained own courses get a
--- course over the whole semester named after them unless they are assigned
--- already, and the others keep their assignments, even none.
-CREATE OR REPLACE FUNCTION courses.reconcile_module_courses(p_modules uuid[], p_owning uuid[])
-  RETURNS void
-  LANGUAGE sql
-  AS $$
-  DELETE FROM courses.course_module assignment USING modules.module module
-WHERE module.id = assignment.module
-  AND module.id = ANY(p_modules)
-  AND(module.module_type = 'generic_module'
-    OR EXISTS(
-      SELECT
-      FROM
-        modules.module_relation relation
-      WHERE
-        relation.child = module.id));
-  WITH gained AS(
-    SELECT
-      gen_random_uuid() AS course,
-      module.id AS module,
-      module.title,
-      module.abbrev
-    FROM
-      modules.module module
-    WHERE
-      module.id = ANY(p_modules)
-      AND module.id <> ALL(p_owning)
-      AND module.module_type <> 'generic_module'
-      AND NOT EXISTS(
-        SELECT
-        FROM
-          modules.module_relation relation
-        WHERE
-          relation.child = module.id)
-        AND NOT EXISTS(
-          SELECT
-          FROM
-            courses.course_module assignment
-          WHERE
-            assignment.module = module.id)
-),
-created AS(
-INSERT INTO courses.course(id, name, abbrev, phase)
-  SELECT
-    course,
-    title,
-    abbrev,
-    'full'
-  FROM
-    gained)
-INSERT INTO courses.course_module(course, module)
-SELECT
-  course,
-  module
-FROM
-  gained;
 $$;
 
 -- Unions recommended semesters for each PO, specialization and mandatory flag.
@@ -2683,19 +2303,51 @@ CREATE OR REPLACE FUNCTION schedule.merge_coinciding_entries(p_course uuid)
   RETURNS void
   LANGUAGE sql
   AS $$
-  WITH member AS(
+  -- live entries have no plan_draft
+  WITH entry AS(
     SELECT
-      entry.id,
-      entry."start",
-      entry.lecturer,
-      entry.po,
-      first_value(entry.id) OVER ordered AS keeper,
-        count(*) OVER coinciding AS size
-        FROM
-          schedule.schedule_entry entry
-        WHERE
-          entry.course = p_course
-WINDOW coinciding AS(PARTITION BY entry.course_type,
+      live.id,
+      NULL::uuid AS plan_draft,
+      live.series_id,
+      live.course_type,
+      live."start",
+      live."end",
+      live.rooms,
+      live.lecturer,
+      live.po
+    FROM
+      schedule.schedule_entry live
+    WHERE
+      live.course = p_course
+    UNION ALL
+    SELECT
+      draft.id,
+      draft.plan_draft,
+      draft.series_id,
+      draft.course_type,
+      draft."start",
+      draft."end",
+      draft.rooms,
+      draft.lecturer,
+      draft.po
+    FROM
+      schedule.schedule_entry_draft draft
+    WHERE
+      draft.course = p_course
+),
+member AS(
+  SELECT
+    entry.id,
+    entry.plan_draft,
+    entry."start",
+    entry.lecturer,
+    entry.po,
+    first_value(entry.id) OVER ordered AS keeper,
+      count(*) OVER coinciding AS size
+      FROM
+        entry
+WINDOW coinciding AS(PARTITION BY entry.plan_draft,
+  entry.course_type,
   entry."start",
   entry."end",
   ARRAY(
@@ -2705,125 +2357,71 @@ WINDOW coinciding AS(PARTITION BY entry.course_type,
       unnest(entry.rooms) room
     ORDER BY
       room)),
-ordered AS(
+  ordered AS(
 coinciding
-ORDER BY
-  entry.series_id,
-  entry.id)
+  ORDER BY
+    entry.series_id,
+    entry.id)
 ),
-lecturers AS(
+-- crosses lecturers and POs per entry, which the distinct aggregates undo
+merged AS(
   SELECT
     member.keeper,
+    member.plan_draft,
     member."start",
-    coalesce(array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) FILTER(WHERE lecturer.id IS NOT NULL), '{}') AS lecturer
-  FROM
-    member
-    LEFT JOIN unnest(member.lecturer) lecturer(id) ON TRUE
-  WHERE
-    member.size > 1
-  GROUP BY
-    member.keeper,
-    member."start"
-),
-pos AS(
-  SELECT
-    member.keeper,
-    member."start",
+    coalesce(array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) FILTER(WHERE lecturer.id IS NOT NULL), '{}') AS lecturer,
     schedule.merged_pos(jsonb_agg(element.value) FILTER(WHERE element.value IS NOT NULL)) AS po
   FROM
     member
+    LEFT JOIN unnest(member.lecturer) lecturer(id) ON TRUE
     LEFT JOIN jsonb_array_elements(member.po) element ON TRUE
   WHERE
     member.size > 1
   GROUP BY
     member.keeper,
+    member.plan_draft,
     member."start"
 ),
-kept AS(
+kept_entry AS(
   UPDATE
     schedule.schedule_entry entry
   SET
-    lecturer = lecturers.lecturer,
-    po = pos.po
+    lecturer = merged.lecturer,
+    po = merged.po
   FROM
-    lecturers
-    JOIN pos USING(keeper, "start")
+    merged
   WHERE
-    entry.id = lecturers.keeper
-    AND entry."start" = lecturers."start"
-    AND(entry.lecturer, entry.po) IS DISTINCT FROM(lecturers.lecturer, pos.po))
-DELETE FROM schedule.schedule_entry entry USING member
-WHERE entry.id = member.id
-  AND entry."start" = member."start"
-  AND member.size > 1
-  AND member.id <> member.keeper;
-  WITH member AS(
-    SELECT
-      draft.id,
-      draft.lecturer,
-      draft.po,
-      first_value(draft.id) OVER ordered AS keeper,
-        count(*) OVER coinciding AS size
-        FROM
-          schedule.schedule_entry_draft draft
-        WHERE
-          draft.course = p_course
-WINDOW coinciding AS(PARTITION BY draft.plan_draft,
-  draft.course_type,
-  draft."start",
-  draft."end",
-  ARRAY(
-    SELECT
-      room
-    FROM
-      unnest(draft.rooms) room
-    ORDER BY
-      room)),
-ordered AS(
-coinciding
-ORDER BY
-  draft.series_id,
-  draft.id)
+    merged.plan_draft IS NULL
+    AND entry.id = merged.keeper
+    AND entry."start" = merged."start"
+    AND(entry.lecturer,
+      entry.po) IS DISTINCT FROM(merged.lecturer,
+      merged.po)
 ),
-lecturers AS(
-  SELECT
-    member.keeper,
-    coalesce(array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) FILTER(WHERE lecturer.id IS NOT NULL), '{}') AS lecturer
-  FROM
-    member
-    LEFT JOIN unnest(member.lecturer) lecturer(id) ON TRUE
-  WHERE
-    member.size > 1
-  GROUP BY
-    member.keeper
-),
-pos AS(
-  SELECT
-    member.keeper,
-    schedule.merged_pos(jsonb_agg(element.value) FILTER(WHERE element.value IS NOT NULL)) AS po
-  FROM
-    member
-    LEFT JOIN jsonb_array_elements(member.po) element ON TRUE
-  WHERE
-    member.size > 1
-  GROUP BY
-    member.keeper
-),
-kept AS(
+kept_draft AS(
   UPDATE
     schedule.schedule_entry_draft draft
   SET
-    lecturer = lecturers.lecturer,
-    po = pos.po
+    lecturer = merged.lecturer,
+    po = merged.po
   FROM
-    lecturers
-    JOIN pos USING(keeper)
+    merged
   WHERE
-    draft.id = lecturers.keeper
-    AND(draft.lecturer, draft.po) IS DISTINCT FROM(lecturers.lecturer, pos.po))
-DELETE FROM schedule.schedule_entry_draft draft USING member
-WHERE draft.id = member.id
-  AND member.size > 1
+    draft.plan_draft = merged.plan_draft
+    AND draft.id = merged.keeper
+    AND(draft.lecturer,
+      draft.po) IS DISTINCT FROM(merged.lecturer,
+      merged.po)
+),
+removed_draft AS(
+  DELETE FROM schedule.schedule_entry_draft draft USING member
+WHERE draft.plan_draft = member.plan_draft
+  AND draft.id = member.id
+  AND member.id <> member.keeper)
+DELETE FROM schedule.schedule_entry entry USING member
+WHERE member.plan_draft IS NULL
+  AND entry.id = member.id
+  AND entry."start" = member."start"
   AND member.id <> member.keeper;
 $$;
 
@@ -2952,22 +2550,13 @@ CREATE OR REPLACE FUNCTION courses.course_defaults(p_course uuid)
 ),
 po AS(
   SELECT
-    mandatory.po,
-    mandatory.specialization,
-    mandatory.recommended_semester,
-    TRUE AS mandatory
+    module_po.po,
+    module_po.specialization,
+    module_po.recommended_semester,
+    module_po.mandatory
   FROM
-    modules.module_po_mandatory mandatory
-    JOIN course_module ON course_module.module = mandatory.module
-UNION ALL
-SELECT
-  optional.po,
-  optional.specialization,
-  optional.recommended_semester,
-  FALSE
-FROM
-  modules.module_po_optional optional
-  JOIN course_module ON course_module.module = optional.module
+    modules.module_po module_po
+    JOIN course_module ON course_module.module = module_po.module
 )
 SELECT
   jsonb_build_object('lecturers', coalesce((

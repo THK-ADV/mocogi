@@ -78,16 +78,4 @@ final class ModuleCoreSpec extends DatabaseSnapshotSuite {
         .head
     }
   }
-
-  test("module_core raw json (published only)") {
-    assertSnapshot("database/expected/module_core/raw.txt") {
-      sql"""SELECT jsonb_pretty(
-            COALESCE(
-              jsonb_agg(to_jsonb(m) ORDER BY m.id),
-              '[]'::jsonb
-            )
-          )::text
-          FROM modules.module_core_raw m""".as[String].head
-    }
-  }
 }

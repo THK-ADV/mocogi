@@ -79,7 +79,7 @@ final class ModuleRepository @Inject() (
 
   /**
    * Runs the module sync or deletion `sync` and then reconciles the exam and course assignments of the given modules,
-   * see `exams.reconcile_module_exams` and `courses.reconcile_module_courses`. Whether a module has own exams or
+   * see `modules.reconcile_exams_and_courses`. Whether a module has own exams and
    * courses depends on its type and relations, which only syncs and deletions change. The module rows are locked first,
    * which serializes with exam and course writes, before the modules with own exams and courses are read.
    */
@@ -87,13 +87,11 @@ final class ModuleRepository @Inject() (
     import database.MyPostgresProfile.MyAPI.setUUIDArray
     val affected = tableQuery.filter(_.id.inSet(modules))
     for {
-      _             <- affected.sortBy(_.id).map(_.id).forUpdate.result
-      owningExams   <- affected.filter(_.hasOwnExams).map(_.id).result
-      owningCourses <- affected.filter(_.hasOwnCourses).map(_.id).result
-      result        <- sync
-      _             <- sql"""SELECT exams.reconcile_module_exams(${modules.toList}::uuid[], ${owningExams.toList}::uuid[]),
-                                 courses.reconcile_module_courses(${modules.toList}::uuid[], ${owningCourses.toList}::uuid[])"""
-        .as[(Option[String], Option[String])]
+      _      <- affected.sortBy(_.id).map(_.id).forUpdate.result
+      owning <- affected.filter(_.hasOwnExamsAndCourses).map(_.id).result
+      result <- sync
+      _      <- sql"SELECT modules.reconcile_exams_and_courses(${modules.toList}::uuid[], ${owning.toList}::uuid[])"
+        .as[Option[String]]
     } yield result
   }
 

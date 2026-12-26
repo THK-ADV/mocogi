@@ -13,8 +13,7 @@ import slick.basic.BasicProfile
 import slick.basic.DatabaseConfig
 
 /**
- * Integration tests of [[ModuleRepository.reconcilingExamsAndCourses]], [[ModuleTable.hasOwnExams]] and
- * [[ModuleTable.hasOwnCourses]].
+ * Integration tests of [[ModuleRepository.reconcilingExamsAndCourses]] and [[ModuleTable.hasOwnExamsAndCourses]].
  */
 final class ReconcileExamsSpec extends CourseFixtures {
 
@@ -87,9 +86,12 @@ final class ReconcileExamsSpec extends CourseFixtures {
           WHERE assignment.module = ANY ($all::uuid[])
           ORDER BY 1, 2""".as[(String, String, String)].map(_.map((m, n, p) => (UUID.fromString(m), n, p)).toList)
 
-  test("hasOwnExams is false for child and generic modules only") {
+  test("hasOwnExamsAndCourses is false for child and generic modules only") {
     val result = rollback(
-      fixtures >> sync >> TableQuery[ModuleTable].filter(_.id.inSet(all)).map(m => (m.id, m.hasOwnExams)).result
+      fixtures >> sync >> TableQuery[ModuleTable]
+        .filter(_.id.inSet(all))
+        .map(m => (m.id, m.hasOwnExamsAndCourses))
+        .result
     )
 
     result.toMap shouldBe Map(
@@ -121,14 +123,6 @@ final class ReconcileExamsSpec extends CourseFixtures {
 
     second shouldBe first
     first.filter(e => unreconciled(e._1)) shouldBe staleExams
-  }
-
-  test("hasOwnCourses is false for child and generic modules only") {
-    val result = rollback(
-      fixtures >> sync >> TableQuery[ModuleTable].filter(_.id.inSet(all)).map(m => (m.id, m.hasOwnCourses)).result
-    )
-
-    result.filter(_._2).map(_._1).toSet shouldBe Set(parent, gainedOwn, named, lostAll)
   }
 
   test("removes courses of child and generic modules, adds one named after a module that gained own courses") {
