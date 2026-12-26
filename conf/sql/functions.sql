@@ -58,7 +58,7 @@ DROP VIEW IF EXISTS modules.module_core;
 CREATE OR REPLACE FUNCTION modules.identity_to_json(i core.identity)
   RETURNS jsonb
   LANGUAGE sql
-  IMMUTABLE
+  STABLE
   AS $$
   SELECT
     CASE WHEN i.kind = 'person' THEN
@@ -73,7 +73,7 @@ $$;
 CREATE OR REPLACE FUNCTION modules.module_to_json_short(m modules.module)
   RETURNS jsonb
   LANGUAGE sql
-  IMMUTABLE
+  STABLE
   AS $$
   SELECT
     jsonb_build_object('id', m.id, 'title', m.title, 'abbreviation', m.abbrev);
@@ -275,7 +275,7 @@ $$;
 CREATE OR REPLACE FUNCTION modules.build_module_info_json(inherited_perm bool, m modules.module, cm modules.created_module_in_draft, md modules.module_draft, po_mandatory text[], po_optional text[])
   RETURNS jsonb
   LANGUAGE sql
-  IMMUTABLE
+  STABLE
   AS $$
   SELECT
     -- coalesce with module drafts first (md), because they represent the latest data
