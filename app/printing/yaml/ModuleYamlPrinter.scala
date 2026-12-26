@@ -16,14 +16,14 @@ final class ModuleYamlPrinter @Inject() (
     private val contentPrinter: ContentMarkdownPrinter
 ) {
 
-  def print(version: VersionScheme, moduleId: UUID, protocol: ModuleProtocol): Either[PrintingError, String] =
-    printer(version)
+  def print(moduleId: UUID, protocol: ModuleProtocol): Either[PrintingError, String] =
+    printer
       .print((moduleId, protocol), new StringBuilder())
       .map(_.toString())
 
-  private def printer(version: VersionScheme): Printer[(UUID, ModuleProtocol)] =
+  private def printer: Printer[(UUID, ModuleProtocol)] =
     metadataProtocolPrinter
-      .printer(version)
+      .printer(VersionScheme.default)
       .skip(newline)
       .zip(contentPrinter.printer())
       .contraMapSuccess(a => ((a._1, a._2.metadata), (a._2.deContent, a._2.enContent)))

@@ -527,7 +527,6 @@ paths:
       tags: [Module drafts]
       summary: Create a new module (admin)
       security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: "#/components/parameters/VersionScheme" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/Module" } } }
@@ -590,7 +589,6 @@ paths:
       tags: [Module drafts]
       summary: Create or update the draft of a module
       security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: "#/components/parameters/VersionScheme" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/Module" } } }
@@ -613,7 +611,7 @@ paths:
       parameters: [{ $ref: "#/components/parameters/ModuleId" }]
       responses:
         "200":
-          description: Keys with labels in the request language
+          description: Keys, empty lists without draft
           content:
             application/json:
               schema:
@@ -1990,12 +1988,6 @@ components:
       schema: { $ref: "#/components/schemas/SemesterId" }
     From: { name: from, in: query, description: "Epoch milliseconds, together with `to`", schema: { type: integer, format: int64 } }
     To: { name: to, in: query, description: "Epoch milliseconds, together with `from`", schema: { type: integer, format: int64 } }
-    VersionScheme:
-      name: Mocogi-Version-Scheme
-      in: header
-      required: true
-      description: Version of the module format
-      schema: { type: string, example: v1.0s }
 
   requestBodies:
     PlanDraftInput:
@@ -2455,7 +2447,7 @@ components:
           enum: [published, valid_for_review, valid_for_publication, waiting_for_changes, waiting_for_review, waiting_for_publication, unknown]
     ModuleKey:
       type: object
-      properties: { id: { type: string }, label: { type: string }, desc: { type: string } }
+      properties: { id: { type: string } }
     UserModule:
       type: object
       properties:

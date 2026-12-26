@@ -14,7 +14,6 @@ import ops.bimap
 import ops.mapErr
 import ops.toFuture
 import ops.unwrap
-import parsing.metadata.VersionScheme
 import parsing.types.Module
 import parsing.types.ModuleContent
 import parsing.types.ParsedMetadata
@@ -107,11 +106,10 @@ final class MetadataPipeline @Inject() (
 
   def printParseValidate(
       protocol: ModuleProtocol,
-      versionScheme: VersionScheme,
       moduleId: UUID
   ): Future[Either[PipelineError, (Module, Print)]] =
     EitherT
-      .fromEither[Future](print(protocol, versionScheme, moduleId))
+      .fromEither[Future](print(protocol, moduleId))
       .flatMap(print => EitherT(format(print, Some(moduleId))))
       .flatMap(print =>
         EitherT(parse(print, moduleId))
@@ -136,11 +134,10 @@ final class MetadataPipeline @Inject() (
 
   private def print(
       protocol: ModuleProtocol,
-      versionScheme: VersionScheme,
       moduleId: UUID
   ): Either[PipelineError, Print] =
     moduleYamlPrinter
-      .print(versionScheme, moduleId, protocol)
+      .print(moduleId, protocol)
       .bimap(PipelineError.printer(_, Some(moduleId)), Print.apply)
 
   private def format(print: Print, moduleId: Option[UUID]): Future[Either[PipelineError, Print]] =

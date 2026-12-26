@@ -10,21 +10,17 @@ import scala.concurrent.Future
 import auth.AuthorizationAction
 import controllers.actions.*
 import controllers.json.ModuleJson
-import controllers.ModuleDraftController.VersionSchemeHeader
 import database.repo.PermissionRepository
 import git.GitWebConfig
 import logging.CorrelationId
 import models.*
 import permission.ModuleDraftCheck
-import play.api.i18n.Lang
-import play.api.i18n.Messages
 import play.api.libs.json.*
 import play.api.mvc.AbstractController
 import play.api.mvc.AnyContent
 import play.api.mvc.ControllerComponents
 import security.ClientErrorResponse
 import service.*
-import service.pipeline.PipelineError.parsingErrorWrites
 
 @Singleton
 final class ModuleDraftController @Inject() (
@@ -70,21 +66,8 @@ final class ModuleDraftController @Inject() (
       moduleDraftService
         .getByModuleOpt(moduleId)
         .map { draft =>
-          val messages             = cc.messagesApi.preferred(Seq(Lang("de")))
-          val (reviewed, modified) = draft
-            .map(d =>
-              (
-                d.keysToBeReviewed.map(moduleKeyToJson(_, messages)),
-                d.modifiedKeys.map(moduleKeyToJson(_, messages))
-              )
-            )
-            .getOrElse((Set.empty, Set.empty))
-          Ok(
-            Json.obj(
-              "keysToBeReviewed" -> reviewed,
-              "modifiedKeys"     -> modified
-            )
-          )
+          def ids(keys: ModuleDraft => Set[String]) = draft.fold(Set.empty)(keys).map(key => Json.obj("id" -> key))
+          Ok(Json.obj("keysToBeReviewed" -> ids(_.keysToBeReviewed), "modifiedKeys" -> ids(_.modifiedKeys)))
         }
     }
 
@@ -103,11 +86,10 @@ final class ModuleDraftController @Inject() (
     auth(parse.json[ModuleJson])
       .andThen(resolveUser)
       .andThen(canCreateModule)
-      .andThen(new VersionSchemeAction(VersionSchemeHeader))
-      .async { (r: VersionSchemeRequest[ModuleJson]) =>
+      .async { (r: UserRequest[ModuleJson]) =>
         val protocol = r.body.toProtocol
         for {
-          moduleDraft <- moduleDraftService.createNew(protocol, r.request.person, r.versionScheme)
+          moduleDraft <- moduleDraftService.createNew(protocol, r.person)
           result      <- moduleDraft match {
             case Left(err)          => Future.successful(BadRequest(Json.toJson(err)))
             case Right(moduleDraft) =>
@@ -134,21 +116,19 @@ final class ModuleDraftController @Inject() (
     auth(parse.json[ModuleJson])
       .andThen(resolveUser)
       .andThen(canEditModule(moduleId))
-      .andThen(new VersionSchemeAction(VersionSchemeHeader))
-      .async { (r: VersionSchemeRequest[ModuleJson]) =>
+      .async { (r: UserRequest[ModuleJson]) =>
         for {
           canApproveModule <- moduleDraftReviewService.canApproveModule(
             moduleId,
-            r.request.person.id,
-            r.request.permissions
+            r.person.id,
+            r.permissions
           )
           res <- moduleDraftService.createOrUpdate(
             ModuleUpdateRequest(
               moduleId,
               r.body.toProtocol,
-              r.request.person,
-              canApproveModule,
-              r.versionScheme
+              r.person,
+              canApproveModule
             )
           )
         } yield res match {
@@ -166,16 +146,4 @@ final class ModuleDraftController @Inject() (
         _ <- moduleDraftService.delete(moduleId)
       } yield NoContent
     }
-
-  private def moduleKeyToJson(key: String, messages: Messages): JsValue =
-    val normalizedKey = key
-    Json.obj(
-      "id"    -> normalizedKey,
-      "label" -> messages(s"$normalizedKey.label"),
-      "desc"  -> messages(s"$normalizedKey.desc")
-    )
-}
-
-object ModuleDraftController {
-  val VersionSchemeHeader = "Mocogi-Version-Scheme"
 }

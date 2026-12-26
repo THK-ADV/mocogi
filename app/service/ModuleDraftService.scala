@@ -30,7 +30,6 @@ import models.*
 import models.core.Identity
 import ops.continueIf
 import parser.ParsingError
-import parsing.metadata.VersionScheme
 import parsing.RawModuleParser
 import play.api.libs.json.*
 import play.api.Logging
@@ -44,8 +43,7 @@ case class ModuleUpdateRequest(
     moduleId: UUID,
     protocol: ModuleProtocol,
     person: Identity.Person,
-    canApproveModule: Boolean,
-    versionScheme: VersionScheme
+    canApproveModule: Boolean
 )
 
 @Singleton
@@ -106,13 +104,12 @@ final class ModuleDraftService @Inject() (
 
   def createNew(
       protocol: ModuleProtocol,
-      person: Identity.Person,
-      versionScheme: VersionScheme
+      person: Identity.Person
   ): Future[Either[PipelineError, ModuleDraft]] = {
     given CorrelationId = CorrelationId.random()
     val moduleId        = UUID.randomUUID()
     val fields          = s"module=$moduleId actor=${person.id}"
-    prepare(protocol, versionScheme, moduleId)
+    prepare(protocol, moduleId)
       .semiflatMap { prepared =>
         create(prepared, ModuleDraftSource.Added, moduleId, person, modifiedKeys(None, prepared._2))
       }
@@ -158,7 +155,7 @@ final class ModuleDraftService @Inject() (
   private def createFromExistingModule(request: ModuleUpdateRequest)(using CorrelationId): Future[DraftOutcome] =
     for {
       origin   <- originFor(ModuleDraftSource.Modified, request.moduleId)
-      prepared <- prepare(request.protocol, request.versionScheme, request.moduleId).value
+      prepared <- prepare(request.protocol, request.moduleId).value
       outcome  <- prepared.fold(
         e => Future.successful(DraftOutcome.rejected(e)),
         prepared => {
@@ -183,7 +180,7 @@ final class ModuleDraftService @Inject() (
         .getByModule(request.moduleId)
         .continueIf(draft => canEdit(draft.state(), request.canApproveModule), "can't edit module")
       origin   <- originFor(draft.source, draft.module)
-      prepared <- prepare(request.protocol.copy(id = draft.protocol().id), request.versionScheme, draft.module).value
+      prepared <- prepare(request.protocol.copy(id = draft.protocol().id), draft.module).value
       outcome  <- prepared.fold(
         e => Future.successful(DraftOutcome.rejected(e)),
         (print, updated) => {
@@ -252,10 +249,9 @@ final class ModuleDraftService @Inject() (
    */
   private def prepare(
       protocol: ModuleProtocol,
-      versionScheme: VersionScheme,
       moduleId: UUID
   ): EitherT[Future, PipelineError, (Print, ModuleProtocol)] =
-    EitherT(pipeline.printParseValidate(protocol, versionScheme, moduleId))
+    EitherT(pipeline.printParseValidate(protocol, moduleId))
       .map((module, print) => (print, module.toProtocol.copy(id = protocol.id)))
 
   /**
