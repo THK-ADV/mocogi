@@ -9,14 +9,7 @@ import scala.concurrent.ExecutionContext
 import database.view.StudyProgramViewRepository
 import play.api.libs.json.Json
 import play.api.mvc.AbstractController
-import play.api.mvc.AnyContent
 import play.api.mvc.ControllerComponents
-import play.api.mvc.Request
-
-private enum StudyProgramFilter {
-  case NotExpired      extends StudyProgramFilter
-  case CurrentlyActive extends StudyProgramFilter
-}
 
 @Singleton
 final class StudyProgramController @Inject() (
@@ -26,22 +19,12 @@ final class StudyProgramController @Inject() (
     implicit val ctx: ExecutionContext
 ) extends AbstractController(cc) {
 
-  import StudyProgramFilter.*
-
-  private def parseFilter(request: Request[AnyContent]): StudyProgramFilter =
-    request.getQueryString("filter") match {
-      case Some("not-expired")      => NotExpired
-      case Some("currently-active") => CurrentlyActive
-      case _                        => NotExpired
-    }
-
   def all() =
     cache("studyprograms", 1.hour) {
       Action.async { request =>
-        val res = parseFilter(request) match {
-          case NotExpired      => studyProgramViewRepo.notExpired()
-          case CurrentlyActive => studyProgramViewRepo.currentlyActive()
-        }
+        val res =
+          if request.getQueryString("filter").contains("currently-active") then studyProgramViewRepo.currentlyActive()
+          else studyProgramViewRepo.notExpired()
         res.map(res => Ok(Json.toJson(res)))
       }
     }

@@ -24,8 +24,9 @@ final class MailActor @Inject() (
 ) extends Actor
     with Logging {
 
+  private val maxAttempts = 5
+
   private case class Go(id: UUID, mail: Email, remainingAttempts: Int)
-  private case class Finish(id: UUID)
 
   override def receive = {
     case SendMail(subject, bodyText, receiver, cc) =>
@@ -37,25 +38,22 @@ final class MailActor @Inject() (
         bodyText = Some(bodyText),
         cc = cc
       )
-      self ! Go(id, mail, remainingAttempts = config.maxAttempts)
+      self ! Go(id, mail, remainingAttempts = maxAttempts)
     case Go(id, mail, remainingAttempts) if remainingAttempts > 0 =>
       logger.info(s"[$id] trying to send mail...")
       try {
         mailerClient.send(mail)
         logger.info(s"[$id] mail successfully send")
-        self ! Finish(id)
       } catch
         case e: Exception =>
           logger.info(s"[$id] failed to send mail", e)
           scheduleRetry(id, mail, remainingAttempts)
     case Go(id, _, remainingAttempts) if remainingAttempts == 0 =>
       logger.info(s"[$id] no attempts left")
-    case Finish(id) =>
-      logger.info(s"[$id] finished")
   }
 
   private def scheduleRetry(id: UUID, mail: Email, remainingAttempts: Int) = {
-    val delay = Math.pow(2, config.maxAttempts - remainingAttempts + 1).minutes
+    val delay = Math.pow(2, maxAttempts - remainingAttempts + 1).minutes
     logger.info(s"[$id] retrying in $delay")
     context.system.scheduler.scheduleOnce(delay, self, Go(id, mail, remainingAttempts - 1))
   }

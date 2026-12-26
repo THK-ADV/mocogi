@@ -7,7 +7,7 @@ import slick.jdbc.PostgresProfile.api.*
 
 private[database] final class SeasonTable(tag: Tag)
     extends Table[Season](tag, Some(Schema.Core.name), "season")
-    with IDLabelColumn[Season] {
+    with IDLabelColumn {
   override def * =
     (
       id,

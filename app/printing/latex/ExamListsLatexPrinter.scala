@@ -9,7 +9,6 @@ import models.*
 import models.core.ExamPhases.ExamPhase
 import models.core.Identity
 import service.artifact.examlist.*
-import ops.appendOpt
 import play.api.i18n.Lang
 import play.api.i18n.MessagesApi
 import printing.fmtDouble
@@ -320,10 +319,8 @@ final class ExamListsLatexPrinter(
                 |\usepackage[table]{xcolor} % table color
                 |\usepackage{pdflscape} % automatically rotates pdf page where lscape is used
                 |""".stripMargin)
-      .appendOpt(
-        Option.when(isPreview)(
-          s"\\usepackage[colorspec=0.9,text=${strings.previewLabel}]{draftwatermark}\n"
-        )
+      .append(
+        if isPreview then s"\\usepackage[colorspec=0.9,text=${strings.previewLabel}]{draftwatermark}\n" else ""
       )
 
   private def commands() = {

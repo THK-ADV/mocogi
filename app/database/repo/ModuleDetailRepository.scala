@@ -140,7 +140,7 @@ final class ModuleDetailRepository @Inject() (
         metadata.title,
         metadata.abbrev,
         Json.obj("label" -> metadata.kind.deLabel, "id" -> metadata.kind.id),
-        metadata.ects.value,
+        metadata.ects,
         Json.obj("id" -> metadata.language.id, "label" -> metadata.language.deLabel),
         metadata.duration,
         metadata.season.deLabel,

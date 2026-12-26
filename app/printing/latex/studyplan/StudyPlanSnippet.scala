@@ -504,6 +504,7 @@ final class StudyPlanSnippet(
       printStudyPlans(alternativeContext, alternativeTables)
       builder.append("\\end{landscape}\n")
     }
-    if (defaultTables ++ alternativeTables).exists(t => t.entries.nonEmpty || t.unassignedEntries.nonEmpty) then finish
+    if (defaultTables ++ alternativeTables).exists(t => t.entries.nonEmpty || t.unassignedEntries.nonEmpty) then
+      builder.append("\\newpage\n")
   }
 }

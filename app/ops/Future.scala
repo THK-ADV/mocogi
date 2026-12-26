@@ -16,8 +16,6 @@ extension [A](self: Future[A]) {
 
   def continueIf(pred: A => Boolean, msg: => String)(using ExecutionContext): Future[A] =
     self.abortIf(a => !pred(a), msg)
-
-  def measure(tag: String)(using ExecutionContext): Future[A] = new FutureTimeTracker[A](self).track(tag)
 }
 
 extension [A](self: Future[Seq[A]]) {
@@ -37,8 +35,6 @@ extension [A](self: Future[Seq[A]]) {
 extension [A](self: Future[Option[A]]) {
   def or(f: => Future[Option[A]])(using ExecutionContext): Future[Option[A]] =
     self.flatMap(_.fold(f)(a => Future.successful(Some(a))))
-
-  def orElse(f: => Future[A])(using ExecutionContext): Future[A] = self.flatMap(_.fold(f)(a => Future.successful(a)))
 }
 
 extension [A](self: Future[Either[Throwable, A]]) {

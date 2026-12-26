@@ -8,7 +8,6 @@ import javax.inject.Singleton
 import scala.concurrent.duration.*
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
-import scala.util.control.NonFatal
 
 import auth.AuthorizationAction
 import controllers.actions.UserResolveAction
@@ -25,7 +24,6 @@ import play.api.mvc.Action
 import play.api.mvc.AnyContent
 import play.api.mvc.ControllerComponents
 import play.api.mvc.EssentialAction
-import play.api.mvc.RequestHeader
 import play.api.mvc.Result
 import security.ClientErrorResponse
 
@@ -123,7 +121,6 @@ final class CoreDataController @Inject() (
     "rooms"             -> Resource(roomRepository, generatedId = true)
   )
 
-  // Handle data constraints before the authorization action handles failed requests.
   private def withResource(entity: String)(f: Resource[?] => Future[Result]) =
     resources
       .get(entity.toLowerCase)
@@ -147,14 +144,13 @@ final class CoreDataController @Inject() (
 
   def all(entity: String): Action[AnyContent] = Action.async(_ => withResource(entity)(_.all()))
 
-  private def write(entity: String, request: RequestHeader)(f: Resource[?] => Future[Result]): Future[Result] =
+  private def write(entity: String)(f: Resource[?] => Future[Result]): Future[Result] =
     withResource(entity)(f)
       .flatMap { result =>
         if result.header.status == CREATED || result.header.status == NO_CONTENT then
           refreshViews().andThen { case _ => cache.invalidate(entity) }.map(_ => result)
         else Future.successful(result)
       }
-      .recover { case NonFatal(e) => clientErrors.internalServerError(request, e) }
 
   def cachedAll(entity: String): EssentialAction = cache(entity, 1.hour)(all(entity))
 
@@ -167,10 +163,10 @@ final class CoreDataController @Inject() (
     }
 
   def create(entity: String): Action[JsObject] =
-    admin.async(parse.json[JsObject])(r => write(entity, r)(_.create(r.body)))
+    admin.async(parse.json[JsObject])(r => write(entity)(_.create(r.body)))
 
   def update(entity: String, id: String): Action[JsObject] =
-    admin.async(parse.json[JsObject])(r => write(entity, r)(_.update(id, r.body)))
+    admin.async(parse.json[JsObject])(r => write(entity)(_.update(id, r.body)))
 
   def teachingUnits(): EssentialAction =
     cache("teachingunits", 1.hour) {

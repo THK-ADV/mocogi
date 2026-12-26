@@ -1,7 +1,5 @@
 package git.api
 
-import java.time.LocalDate
-import java.time.LocalDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -9,9 +7,7 @@ import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
 import git.*
-import play.api.libs.json.JsArray
 import play.api.libs.json.JsObject
-import play.api.libs.json.JsValue
 import play.api.libs.ws.writeableOf_WsBody
 import play.api.libs.ws.EmptyBody
 import play.api.libs.ws.WSClient
@@ -137,24 +133,6 @@ final class GitMergeRequestService @Inject() (
         else Future.failed(parseErrorMessage(res))
       }
 
-  def hasOpenedMergeRequests(targetBranch: Branch) =
-    ws
-      .url(this.mergeRequestUrl)
-      .withHttpHeaders(tokenHeader())
-      .withQueryStringParameters(
-        "target_branch" -> targetBranch.value,
-        "state"         -> "opened"
-      )
-      .get()
-      .flatMap { res =>
-        if (res.status == Status.OK)
-          res.json match {
-            case JsArray(xs) => Future.successful(xs.nonEmpty)
-            case other       => Future.failed(new Exception(s"expected result to be an json array, but was $other"))
-          }
-        else Future.failed(parseErrorMessage(res))
-      }
-
   def get(mergeRequestId: MergeRequestId) =
     ws
       .url(s"${this.mergeRequestUrl}/${mergeRequestId.value}")
@@ -165,35 +143,12 @@ final class GitMergeRequestService @Inject() (
         else Future.failed(parseErrorMessage(res))
       }
 
-  def getLatestMergeDate(source: Branch, target: Branch): Future[Option[LocalDate]] = {
-    def parse(js: JsValue) =
-      for
-        array <- js.validate[JsArray]
-        date  <- array.head.\("merged_at").validate[LocalDateTime].map(_.toLocalDate)
-      yield date
-
-    ws
-      .url(this.mergeRequestUrl)
-      .withHttpHeaders(tokenHeader())
-      .withQueryStringParameters(
-        "source_branch" -> source.value,
-        "target_branch" -> target.value,
-        "state"         -> "merged",
-        "order_by"      -> "updated_at",
-        "sort"          -> "desc"
-      )
-      .get()
-      .flatMap { resp =>
-        if resp.status == Status.OK then Future.successful(parse(resp.json).asOpt)
-        else Future.failed(parseErrorMessage(resp))
-      }
-  }
-
   /**
-   * Returns the changed files of the MR. Fails on truncated or invalid diffs, as checks would miss files.
+   * Returns the new paths of the changed files of the MR, so a detected rename (git pairs a deleted and a similar added
+   * file) points to the existing file. Fails on truncated or invalid diffs, as checks would miss files.
    * With `sha`, also requires the diff version to match the commit used for downloads and merging.
    */
-  def getChanges(mergeRequestId: MergeRequestId, sha: Option[CommitId] = None) =
+  def getChanges(mergeRequestId: MergeRequestId, sha: Option[CommitId] = None): Future[List[GitFilePath]] =
     ws
       .url(s"${this.mergeRequestUrl}/${mergeRequestId.value}/changes")
       .withHttpHeaders(tokenHeader())
@@ -211,7 +166,7 @@ final class GitMergeRequestService @Inject() (
               s"Changes of MR ${mergeRequestId.value} belong to commit $actual, expected ${expected.value}"
             )
           }
-          Future.successful((json \ "changes").as[List[Diff]])
+          Future.successful((json \ "changes").as[List[JsObject]].map(js => GitFilePath((js \ "new_path").as[String])))
         }
       }
 

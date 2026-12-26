@@ -6,13 +6,11 @@ import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
-import cats.syntax.either.*
 import parser.ParsingError
 import parsing.content.ModuleContentParser
 import parsing.metadata.MetadataCompositeParser
 import parsing.types.ModuleContent
 import parsing.types.ParsedMetadata
-import parsing.types.Rest
 import database.repo.core.*
 
 @Singleton
@@ -75,14 +73,12 @@ private[pipeline] final class MetadataParsingService @Inject() (
   private[pipeline] def parseAll(prints: Seq[Print]): Future[(Seq[ParseFailure], Seq[ParsedPrint])] =
     parser.map { p =>
       val (errs, parses) = prints.partitionMap { print =>
-        val parseRes = p.parse(print.value)
-        val res      = parseRes._1.bimap(identity, (print, _))
-        val rest     = Rest(parseRes._2)
-        res match {
+        val (metadata, rest) = p.parse(print.value)
+        metadata match {
           case Left(err) =>
             Left(print -> PipelineError.parser(err, None))
-          case Right((print, parsedMetadata)) =>
-            ModuleContentParser.parse(rest.value)._1 match {
+          case Right(parsedMetadata) =>
+            ModuleContentParser.parser.parse(rest)._1 match {
               case Left(err) =>
                 Left(print -> PipelineError.parser(err, Some(parsedMetadata.id)))
               case Right((de, en)) =>

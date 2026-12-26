@@ -26,14 +26,13 @@ import play.api.libs.ws.WSResponse
 import service.pipeline.MetadataPipeline
 import service.pipeline.PipelineError
 import service.pipeline.Print
-import settings.SecretString
 
 final class SoftBigBangServiceSpec extends AnyFunSuite with Matchers with MockitoSugar with FakeIdentities {
   import SoftBigBangService.*
 
   private given ExecutionContext    = ExecutionContext.parasitic
   private given GitRepositoryConfig =
-    GitRepositoryConfig(Branch("main"), Branch("preview"), "content/modules", "catalogs", "module-companions")
+    GitRepositoryConfig(Branch("main"), Branch("preview"), "content/modules", "module-companions")
 
   private val moduleA        = UUID.fromString("00000000-0000-0000-0000-000000000001")
   private val moduleB        = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -64,7 +63,7 @@ final class SoftBigBangServiceSpec extends AnyFunSuite with Matchers with Mockit
     val downloads  = mock[WSClient]
     val files      = new GitFileService(
       downloads,
-      GitApiConfig(SecretString.unsafe("test-token"), "https://git.example/api/v4", 42),
+      GitApiConfig("test-token", "https://git.example/api/v4", 42),
       summon[GitRepositoryConfig],
       summon[ExecutionContext]
     )

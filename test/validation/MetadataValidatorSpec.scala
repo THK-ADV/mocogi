@@ -188,7 +188,7 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
 
     "validating ects" should {
       "pass if ects value is already set" in {
-        assert(ectsValidator.validate(5).value == ModuleECTS(5))
+        assert(ectsValidator.validate(5).value == 5)
       }
 
       "fail if ects value is not set" in {
@@ -556,7 +556,7 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
           ivm1.abbrev,
           ivm1.kind,
           Some(ModuleRelation(NonEmptyList.one(m1))),
-          ModuleECTS(1),
+          1,
           ivm1.language,
           ivm1.duration,
           ivm1.season,

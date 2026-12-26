@@ -114,7 +114,7 @@ final class ModuleProtocolDiffSpec extends AnyWordSpec {
 
   /** Prints and parses the metadata of `p` like the module pipeline does. */
   private def roundtrip(p: ModuleProtocol): ModuleProtocol = {
-    val print = new MetadataYamlPrinter(2)
+    val print = new MetadataYamlPrinter()
       .printer(VersionScheme(1, "s"))
       .print((p.id.get, p.metadata), new StringBuilder())
       .fold(e => fail(e.toString), _.toString)

@@ -26,9 +26,7 @@ final class PORepository @Inject() (
 
   protected override def idOf(t: POTable) = t.id
 
-  def allValid(date: LocalDate = LocalDate.now): Future[Seq[PO]] = db.run(tableQuery.filter(_.isValid(date)).result)
-
-  def allExpired(date: LocalDate = LocalDate.now): Future[Seq[PO]] = db.run(tableQuery.filter(_.isExpired(date)).result)
+  def allValid(): Future[Seq[PO]] = db.run(tableQuery.filter(_.isValid(LocalDate.now)).result)
 
   def allWithIds(pos: List[String]): Future[Seq[PO]] = db.run(tableQuery.filter(_.id.inSet(pos)).result)
 

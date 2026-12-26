@@ -9,7 +9,6 @@ import scala.concurrent.Future
 
 import auth.AuthorizationAction
 import controllers.actions.*
-import controllers.json.JsonNullWritable
 import controllers.json.ModuleJson
 import controllers.ModuleDraftController.VersionSchemeHeader
 import database.repo.PermissionRepository
@@ -23,7 +22,6 @@ import play.api.libs.json.*
 import play.api.mvc.AbstractController
 import play.api.mvc.AnyContent
 import play.api.mvc.ControllerComponents
-import play.api.Logging
 import security.ClientErrorResponse
 import service.*
 import service.pipeline.PipelineError.parsingErrorWrites
@@ -42,9 +40,7 @@ final class ModuleDraftController @Inject() (
     implicit val ctx: ExecutionContext
 ) extends AbstractController(cc)
     with ModuleDraftCheck
-    with UserResolveAction
-    with JsonNullWritable
-    with Logging {
+    with UserResolveAction {
 
   def checkModuleDraftBranchConsistency() =
     auth.andThen(resolveUser).andThen(canCheckBranchConsistency).async { _ =>
@@ -172,7 +168,7 @@ final class ModuleDraftController @Inject() (
     }
 
   private def moduleKeyToJson(key: String, messages: Messages): JsValue =
-    val normalizedKey = key // ModuleKey.normalizeKeyValue(key)
+    val normalizedKey = key
     Json.obj(
       "id"    -> normalizedKey,
       "label" -> messages(s"$normalizedKey.label"),

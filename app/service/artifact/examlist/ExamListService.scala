@@ -18,7 +18,6 @@ import cats.syntax.option.*
 import cats.syntax.parallel.*
 import cats.syntax.traverse.*
 import cli.LatexCompiler.compile
-import cli.LatexCompiler.getPdf
 import database.repo.ExamListRepository
 import models.*
 import models.core.ExamPhases.ExamPhase
@@ -29,7 +28,6 @@ import play.api.i18n.MessagesApi
 import play.api.libs.json.JsValue
 import play.api.Logging
 import printing.latex.ExamListsLatexPrinter
-import service.artifact.GeneratedPdf
 import service.artifact.TemporaryPdf
 
 final class ExamListConfigException(message: String) extends IllegalArgumentException(message)
@@ -181,7 +179,7 @@ final class ExamListService @Inject() (
                     using Lang(Locale.GERMANY)
                   )
                 val path = Files.writeString(latexFile, printer.print().toString)
-                compile(path).flatMap(_ => getPdf(path)).toFuture.map(GeneratedPdf(_))
+                compile(path).toFuture
               }
               .map(_ -> entries)
         }

@@ -66,7 +66,7 @@ final class ModuleDetailsServiceSpec extends AnyFunSuite with Matchers with Mock
       gitCommitService,
       draftService,
       pipeline,
-      GitRepositoryConfig(Branch("main"), Branch("draft"), "modules", "catalogs", "companions"),
+      GitRepositoryConfig(Branch("main"), Branch("draft"), "modules", "companions"),
       summon[ExecutionContext]
     )
 

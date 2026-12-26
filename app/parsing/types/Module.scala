@@ -103,7 +103,7 @@ case class Module(
         m.title,
         m.abbrev,
         m.kind.id,
-        m.ects.value,
+        m.ects,
         m.language.id,
         m.duration,
         m.season.id,

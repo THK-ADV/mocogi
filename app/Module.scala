@@ -9,7 +9,6 @@ import git.api.GitApiConfig
 import git.api.GitCommitConfig
 import git.publisher.ModulePublisher
 import git.subscriber.ModuleDatabaseActor
-import git.subscriber.ModuleSubscribers
 import git.GitRepositoryConfig
 import git.GitReviewConfig
 import git.GitWebConfig
@@ -19,8 +18,6 @@ import parsing.metadata.THKV1Parser
 import play.api.libs.concurrent.PekkoGuiceSupport
 import play.api.Configuration
 import play.api.Environment
-import printing.yaml.MetadataYamlPrinter
-import providers.ModuleSubscribersProvider
 import service.artifact.examlist.ExamListPdfConfig
 import service.artifact.modulecatalog.ModuleCatalogPdfConfig
 import service.artifact.ExamLoadConfig
@@ -44,10 +41,6 @@ class Module(@unused environment: Environment, configuration: Configuration)
 
     bindConfigs()
 
-    bind(classOf[MetadataYamlPrinter]).toInstance(new MetadataYamlPrinter(2))
-    bind(classOf[ModuleSubscribers])
-      .toProvider(classOf[ModuleSubscribersProvider])
-      .asEagerSingleton()
     bind(new TypeLiteral[Set[MetadataParser]] {}).toInstance(Set(new THKV1Parser()))
 
     bindActors()

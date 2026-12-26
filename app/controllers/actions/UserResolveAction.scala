@@ -39,7 +39,7 @@ case class UserRequest[A](
 
 private[controllers] trait UserResolveAction extends UsesClientErrors {
   implicit def ctx: ExecutionContext
-  implicit def permissionRepository: PermissionRepository
+  def permissionRepository: PermissionRepository
 
   def resolveUser: ActionRefiner[TokenRequest, UserRequest] =
     new ActionRefiner[TokenRequest, UserRequest] {

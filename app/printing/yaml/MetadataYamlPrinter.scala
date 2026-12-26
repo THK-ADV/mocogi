@@ -1,6 +1,7 @@
 package printing.yaml
 
 import java.util.UUID
+import javax.inject.Inject
 import javax.inject.Singleton
 
 import cats.data.NonEmptyList
@@ -16,7 +17,9 @@ import printer.Printer.whitespace
 // TODO replace all keys with those from Parser
 
 @Singleton
-final class MetadataYamlPrinter(identLevel: Int) {
+final class MetadataYamlPrinter @Inject() {
+
+  private val identLevel = 2
 
   implicit val showUUID: UUID => String = _.toString
 

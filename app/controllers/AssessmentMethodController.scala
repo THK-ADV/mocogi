@@ -34,7 +34,6 @@ final class AssessmentMethodController @Inject() (
     auth: AuthorizationAction,
     implicit val ctx: ExecutionContext
 ) extends AbstractController(cc)
-    with UsesClientErrors
     with ModuleDraftCheck
     with UserResolveAction {
 

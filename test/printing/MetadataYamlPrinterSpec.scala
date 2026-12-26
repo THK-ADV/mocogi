@@ -11,7 +11,7 @@ import printing.yaml.MetadataYamlPrinter
 
 final class MetadataYamlPrinterSpec extends AnyWordSpec with PrinterSpec {
 
-  val printer = new MetadataYamlPrinter(2)
+  val printer = new MetadataYamlPrinter()
   val m1      = UUID.fromString("0ef7d976-206e-4654-a987-8d0e184fdd3f")
   val m2      = UUID.fromString("330bd356-e766-433b-ae2c-0a98d49ca49d")
 

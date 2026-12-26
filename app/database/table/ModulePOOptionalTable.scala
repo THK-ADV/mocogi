@@ -20,8 +20,6 @@ private[database] final class ModulePOOptionalTable(tag: Tag)
 
   import database.MyPostgresProfile.MyAPI.simpleIntListTypeMapper
 
-  def fullPo = specialization.fold(po)(identity)
-
   def id = column[UUID]("id", O.PrimaryKey)
 
   def module = column[UUID]("module")

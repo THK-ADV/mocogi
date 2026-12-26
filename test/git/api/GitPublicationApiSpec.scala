@@ -23,7 +23,7 @@ import play.api.libs.ws.EmptyBody
 final class GitPublicationApiSpec extends AnyFunSuite with Matchers with MockitoSugar with FakeIdentities {
   private given ExecutionContext    = ExecutionContext.parasitic
   private given GitRepositoryConfig =
-    GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "catalogs", "companions")
+    GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "companions")
 
   private val main    = CommitId("1" * 40)
   private val preview = CommitId("2" * 40)
@@ -113,7 +113,7 @@ final class GitPublicationApiSpec extends AnyFunSuite with Matchers with Mockito
 
     val result = await(mergeRequests(http).getChanges(mr, Some(preview)))
 
-    result.map(_.path.value) shouldBe List(newPath, oldPath)
+    result.map(_.value) shouldBe List(newPath, oldPath)
     verify(request).get()
   }
 
@@ -145,7 +145,7 @@ final class GitPublicationApiSpec extends AnyFunSuite with Matchers with Mockito
     val http = new GitHttpFixture
     http.respond(s"${http.projectUrl}/merge_requests/17/changes", 200, changes() - "diff_refs")
 
-    await(mergeRequests(http).getChanges(mr)).map(_.path.value) shouldBe List(newPath)
+    await(mergeRequests(http).getChanges(mr)).map(_.value) shouldBe List(newPath)
   }
 
   test("an invalid MR diff rejects the entire list rather than dropping the invalid entry") {

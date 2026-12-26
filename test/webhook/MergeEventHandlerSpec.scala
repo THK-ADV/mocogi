@@ -48,7 +48,7 @@ final class MergeEventHandlerSpec extends AnyFunSuite with Matchers with Mockito
     )
   private val clock                 = summon[ActorSystem].scheduler.asInstanceOf[ExplicitlyTriggeredScheduler]
   private given GitRepositoryConfig =
-    GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "catalogs", "companions")
+    GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "companions")
 
   private val mr             = MergeRequestId(17)
   private val sbb            = Branch("sbb")
@@ -108,9 +108,9 @@ final class MergeEventHandlerSpec extends AnyFunSuite with Matchers with Mockito
     when(mrs.getChanges(mr, Some(checkedSha))).thenReturn(
       Future.successful(
         List(
-          Diff("", GitFilePath(moduleId)),
-          Diff("", GitFilePath(deletedId)),
-          Diff("", GitFilePath(s"companions/$moduleId.md"))
+          GitFilePath(moduleId),
+          GitFilePath(deletedId),
+          GitFilePath(s"companions/$moduleId.md")
         )
       )
     )

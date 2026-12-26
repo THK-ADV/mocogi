@@ -10,7 +10,6 @@ import models.core.ModuleStatus
 import models.core.ModuleType
 import parsing.types.ModuleContent
 import parsing.types.ModuleParticipants
-import play.api.libs.json.Format
 import play.api.libs.json.JsValue
 import play.api.libs.json.Json
 import slick.jdbc.PostgresProfile.api.*
@@ -44,8 +43,6 @@ private[database] final class ModuleTable(tag: Tag)
 
   import database.MyPostgresProfile.MyAPI.playJsonTypeMapper
   import database.MyPostgresProfile.MyAPI.simpleStrListTypeMapper
-
-  given Format[ModuleWorkload] = Json.format[ModuleWorkload]
 
   def id = column[UUID]("id", O.PrimaryKey)
 
@@ -203,7 +200,7 @@ private[database] final class ModuleTable(tag: Tag)
         language,
         duration,
         season,
-        Json.fromJson(workload)(using given_Format_ModuleWorkload).get,
+        Json.fromJson[ModuleWorkload](workload).get,
         status,
         location,
         Examiner(firstExaminer, secondExaminer),
@@ -267,7 +264,7 @@ private[database] final class ModuleTable(tag: Tag)
         a.language,
         a.duration,
         a.season,
-        Json.toJson(a.workload)(using given_Format_ModuleWorkload),
+        Json.toJson(a.workload),
         a.status,
         a.location,
         (a.examiner.first, a.examiner.second),

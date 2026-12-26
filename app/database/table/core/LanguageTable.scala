@@ -7,7 +7,7 @@ import slick.jdbc.PostgresProfile.api.*
 
 private[database] final class LanguageTable(tag: Tag)
     extends Table[ModuleLanguage](tag, Some(Schema.Core.name), "language")
-    with IDLabelColumn[ModuleLanguage] {
+    with IDLabelColumn {
   override def * =
     (
       id,

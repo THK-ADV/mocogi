@@ -12,7 +12,5 @@ case class Degree(
 ) extends IDLabelDesc
 
 object Degree {
-  implicit def ord: Ordering[Degree] = Ordering.by[Degree, String](_.id)
-
   given Format[Degree] = Json.format
 }

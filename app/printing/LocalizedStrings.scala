@@ -2,7 +2,6 @@ package printing
 
 import models.core.IDLabelDesc
 import models.core.Label
-import models.core.Season
 import models.ModuleWorkload
 import play.api.i18n.Lang
 import play.api.i18n.MessagesApi
@@ -59,17 +58,9 @@ final class LocalizedStrings(messages: MessagesApi)(using lang: Lang) {
 
   def assessmentPrerequisiteLabel = messages("latex.module_catalog.prerequisite.assessment")
 
-  def poLabel = messages("latex.module_catalog.po")
-
   def poLabelShort = messages("latex.module_catalog.po_short")
 
   def lastModifiedLabel = messages("latex.module_catalog.last_modified")
-
-  def parentLabel = messages("latex.module_catalog.parent")
-
-  def childLabel = messages("latex.module_catalog.child")
-
-  def prerequisitesModuleLabel = messages("latex.module_catalog.prerequisite.module")
 
   def learningOutcomeModuleCatalogLabel = messages("latex.module_catalog.content.learning_outcome")
 
@@ -90,8 +81,6 @@ final class LocalizedStrings(messages: MessagesApi)(using lang: Lang) {
   def recommendedReadingMarkdownLabel = messages("markdown.content.reading")
 
   def particularitiesMarkdownLabel = messages("markdown.content.particularities")
-
-  def frequencyLabel(season: Season): String = messages("latex.module_catalog.season", label(season))
 
   def label(l: Label): String = if isGerman then l.deLabel else l.enLabel
 

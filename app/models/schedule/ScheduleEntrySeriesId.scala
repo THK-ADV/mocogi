@@ -19,8 +19,6 @@ opaque type ScheduleEntrySeriesId = UUID
 object ScheduleEntrySeriesId {
   def apply(value: UUID): ScheduleEntrySeriesId = value
 
-  def random(): ScheduleEntrySeriesId = UUID.randomUUID()
-
   extension (id: ScheduleEntrySeriesId) {
     def value: UUID  = id
     def toUUID: UUID = id.value
