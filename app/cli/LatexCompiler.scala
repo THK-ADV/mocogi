@@ -19,9 +19,13 @@ object LatexCompiler {
       case NonFatal(e) => Left(e.getMessage)
     }
 
+  /**
+   * Compiles `file` to a PDF next to it. Without `nonstopmode`, LaTeX waits for input forever if it cannot find a file.
+   */
   def compile(file: Path): Either[String, String] = {
     val process = Process(
-      command = s"latexmk -xelatex -halt-on-error ${file.getFileName.toString}",
+      command =
+        s"latexmk -xelatex -interaction=nonstopmode -no-shell-escape -halt-on-error ${file.getFileName.toString}",
       cwd = file.getParent.toAbsolutePath.toFile
     )
     exec(process)

@@ -96,8 +96,8 @@ final class ModuleCatalogLatexPrinter(
           .map(_.instanceOf)
           .distinct
           .map { id =>
-            if printedModulesById.contains(id) then nameRef(id)              // show generic module ref
-            else payload.modules.find(_.id == id).map(_.title).getOrElse("") // show module title
+            if printedModulesById.contains(id) then nameRef(id)                            // show generic module ref
+            else payload.modules.find(_.id == id).fold("")(module => escape(module.title)) // show module title
           }
           .filter(_.nonEmpty)
 
@@ -162,7 +162,10 @@ final class ModuleCatalogLatexPrinter(
     pos.filter(_.specialization.isDefined).sortBy(_.specialization.get.deLabel).foreach { spec =>
       val specialization = spec.specialization.get
       renderingContext = RenderingContext.FieldOfStudy(specialization.id)
-      printModules(s"Module im Schwerpunkt ``${specialization.deLabel}''", specializationModules(specialization.id))
+      printModules(
+        s"Module im Schwerpunkt ``${escape(specialization.deLabel)}''",
+        specializationModules(specialization.id)
+      )
     }
 
   private def consume(id: UUID): Unit = consumedModules += id
@@ -276,7 +279,7 @@ final class ModuleCatalogLatexPrinter(
     val studyProgram      = pos.find(_.po.id == currentPO.id).get
     val titleLabel        = strings.headline
     val studyProgramLabel = s"${escape(strings.label(studyProgram))} PO ${studyProgram.po.version}"
-    val degreeLabel       = strings.description(studyProgram.degree)
+    val degreeLabel       = escape(strings.description(studyProgram.degree))
     val semesterLabel     = semester.fold(strings.previewLabel)(s => s"\\LARGE ${strings.label(s)} ${s.year}")
     builder.append(
       s"""
@@ -525,7 +528,7 @@ final class ModuleCatalogLatexPrinter(
       if module.metadata.assessmentMethods.mandatory.isEmpty then strings.noneLabel
       else
         fmtCommaSeparated(module.metadata.assessmentMethods.mandatory.sortBy(_.method), "\\newline ") { a =>
-          val method = strings.label(assessmentMethods.find(_.id == a.method))
+          val method = escape(strings.label(assessmentMethods.find(_.id == a.method)))
           a.percentage.fold(method)(d => s"$method (${fmtDouble(d)} \\%)")
         }
 
@@ -557,21 +560,21 @@ final class ModuleCatalogLatexPrinter(
         printTableRow(strings.moduleTitleLabel, escape(module.metadata.title))
         printTableRow(strings.moduleTypeLabel, currentModuleType(module.metadata, parent))
         printTableRow(strings.ectsLabel, fmtDouble(module.metadata.ects))
-        printTableRow(strings.languageLabel, strings.label(languages.find(_.id == module.metadata.language)))
+        printTableRow(strings.languageLabel, escape(strings.label(languages.find(_.id == module.metadata.language))))
         printTableRow(strings.durationLabel, durationRow)
         printTableRow(strings.recommendedSemesterLabel, recommendedSemesterRow)
-        printTableRow(strings.frequencyLabel, strings.label(seasons.find(_.id == module.metadata.season)))
+        printTableRow(strings.frequencyLabel, escape(strings.label(seasons.find(_.id == module.metadata.season))))
         printTableRow(
           strings.moduleCoordinatorLabel,
           fmtCommaSeparated(
             people.filter(p => module.metadata.moduleManagement.exists(_ == p.id)).sorted,
             "\\newline "
-          )(fmtIdentity)
+          )(person => escape(fmtIdentity(person)))
         )
         printTableRow(
           strings.lecturersLabel,
           fmtCommaSeparated(people.filter(p => module.metadata.lecturers.exists(_ == p.id)).sorted, "\\newline ")(
-            fmtIdentity
+            person => escape(fmtIdentity(person))
           ),
           isLast = true
         )
