@@ -57,8 +57,6 @@ final class StudyProgramViewRepository @Inject() (
   final class StudyProgramViewTable(tag: Tag, schema: String, tableName: String)
       extends Table[StudyProgramView](tag, Some(schema), tableName) {
 
-    def fullPo = specializationId.fold(poId)(identity)
-
     def studyProgramDeLabel = column[String]("sp_de_label")
 
     def studyProgramEnLabel = column[String]("sp_en_label")

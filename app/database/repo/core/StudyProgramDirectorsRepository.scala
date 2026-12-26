@@ -16,7 +16,6 @@ import slick.jdbc.JdbcProfile
 
 object StudyProgramDirectorsRepository {
   case class StudyProgramDirector(
-      directorId: String,
       directorFirstname: String,
       directorLastname: String,
       studyProgramDegreeLabel: String,
@@ -47,7 +46,6 @@ final class StudyProgramDirectorsRepository @Inject() (
       s <- a.studyProgramFk
       d <- s.degreeFk
     } yield (
-      p.id,
       p.firstname.get,
       p.lastname.get,
       d.deLabel,

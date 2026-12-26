@@ -1,26 +1,28 @@
 package git.publisher
 
 import javax.inject.Inject
+import javax.inject.Named
 
 import scala.concurrent.ExecutionContext
 import scala.util.Failure
 import scala.util.Success
 
 import git.publisher.ModulePublisher.NotifySubscribers
-import git.subscriber.ModuleSubscribers
-import git.GitFile
+import git.subscriber.ModuleDatabaseActor.Handle
 import git.GitFileContent
+import git.ModuleFile
 import logging.errorC
 import logging.infoC
 import logging.CorrelationId
 import org.apache.pekko.actor.Actor
+import org.apache.pekko.actor.ActorRef
 import play.api.Logging
 import service.pipeline.MetadataPipeline
 import service.pipeline.Print
 
 final class ModulePublisher @Inject() (
     private val pipeline: MetadataPipeline,
-    private val subscribers: ModuleSubscribers,
+    @Named("ModuleDatabaseActor") databaseActor: ActorRef,
     private implicit val ctx: ExecutionContext
 ) extends Actor
     with Logging {
@@ -39,7 +41,7 @@ final class ModulePublisher @Inject() (
           })
           modules match {
             case Right(modules) =>
-              subscribers.handle(modules, correlationId)
+              databaseActor ! Handle(modules, correlationId)
               logger.infoC(s"module publisher ok count=${modules.size}")
             case Left(errs) =>
               logger.errorC(
@@ -54,7 +56,7 @@ final class ModulePublisher @Inject() (
 
 object ModulePublisher {
   case class NotifySubscribers(
-      moduleFiles: List[(GitFile.ModuleFile, GitFileContent)],
+      moduleFiles: List[(ModuleFile, GitFileContent)],
       correlationId: CorrelationId
   )
 }

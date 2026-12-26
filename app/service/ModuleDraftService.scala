@@ -114,9 +114,7 @@ final class ModuleDraftService @Inject() (
     val fields          = s"module=$moduleId actor=${person.id}"
     prepare(protocol, versionScheme, moduleId)
       .semiflatMap { prepared =>
-        val keys = modifiedKeys(None, prepared._2)
-        if keys.isEmpty then Future.failed(new Exception("no changes to the module could be found"))
-        else create(prepared, ModuleDraftSource.Added, moduleId, person, keys)
+        create(prepared, ModuleDraftSource.Added, moduleId, person, modifiedKeys(None, prepared._2))
       }
       .value
       .andThen {
@@ -135,7 +133,6 @@ final class ModuleDraftService @Inject() (
     } yield logger.infoC(s"module draft deleted module=$moduleId")
     action.andThen {
       case Failure(e) => logger.failureC(s"module draft delete failed module=$moduleId", e)
-      case _          => ()
     }
   }
 
@@ -157,8 +154,6 @@ final class ModuleDraftService @Inject() (
         case _                                    => Right(())
       }
   }
-
-  private def getFromStaging(id: UUID) = gitFileDownloadService.downloadModuleFromPreviewBranch(id)
 
   private def createFromExistingModule(request: ModuleUpdateRequest)(using CorrelationId): Future[DraftOutcome] =
     for {
@@ -289,7 +284,8 @@ final class ModuleDraftService @Inject() (
   ): Future[Option[ModuleProtocol]] =
     if source.isAdded then Future.successful(None)
     else
-      getFromStaging(moduleId)
+      gitFileDownloadService
+        .downloadModuleFromPreviewBranch(moduleId)
         .andThen {
           case Success(None) => logger.warnC(s"module draft origin missing reason=origin_missing module=$moduleId")
         }
@@ -354,17 +350,14 @@ final class ModuleDraftService @Inject() (
 
   private def keysToBeReviewed(updatedKeys: Set[String]): Set[String] = updatedKeys.filter(keysToReview.contains)
 
-  private def canEdit(state: ModuleDraftState, canApproveModule: Boolean): Boolean = {
-    val canEditByState = state match {
+  private def canEdit(state: ModuleDraftState, canApproveModule: Boolean): Boolean =
+    state match {
       case ModuleDraftState.Published | ModuleDraftState.ValidForReview | ModuleDraftState.ValidForPublication |
           ModuleDraftState.WaitingForChanges =>
         true
-      case ModuleDraftState.WaitingForReview | ModuleDraftState.Unknown | ModuleDraftState.WaitingForPublication =>
-        false
+      case ModuleDraftState.WaitingForReview                                 => canApproveModule
+      case ModuleDraftState.Unknown | ModuleDraftState.WaitingForPublication => false
     }
-    canEditByState || (state == ModuleDraftState.WaitingForReview && canApproveModule)
-  }
-
 }
 
 /** Outcome of a successful draft operation, logged as one summary line without titles, prints or error messages. */

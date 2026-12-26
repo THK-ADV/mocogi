@@ -1,7 +1,5 @@
-import java.io.File
 import java.util.UUID
 
-import scala.io.Source
 import scala.util.Try
 
 import cats.data.NonEmptyList
@@ -154,13 +152,6 @@ package object parsing {
       multilineStringForKey(key),
       singleLineStringForKey(key)
     )
-
-  def withFile0[A](path: String)(input: String => A): A = {
-    val s   = Source.fromFile(new File(path))
-    val res = input(s.mkString)
-    s.close()
-    res
-  }
 
   def multipleValueParser[A](key: String, singleParser: Parser[A]): Parser[List[A]] = {
     val dashes =

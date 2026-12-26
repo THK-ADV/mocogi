@@ -41,56 +41,42 @@ final class ModuleController @Inject() (
 ) extends AbstractController(cc)
     with I18nSupport {
 
-  private enum DataSource:
-    case Live
-    case All
-
-  private def caching = cache("modules", 10.minutes)
-
   def all() =
-    caching {
+    cache("modules", 10.minutes) {
       Action.async { request =>
         val showMetadata: Boolean        = request.getQueryString("select").contains("metadata")
         val showExtendedModules: Boolean = request.isExtended
         val showGenericModules: Boolean  = request.getQueryString("type").contains("generic")
-        val showActive: Boolean          = request.getQueryString("active").fold(false)(_ == "true")
+        val showActive: Boolean          = request.getQueryString("active").contains("true")
         val filteredPO: Option[String]   = request.getQueryString("po")
-        val dataSource: DataSource       = request.getQueryString("source").fold(DataSource.Live) {
-          case "all"  => DataSource.All
-          case "live" => DataSource.Live
-          case _      => DataSource.Live
-        }
+        val includeDrafts: Boolean       = request.getQueryString("source").contains("all")
 
-        (showMetadata, showExtendedModules, showGenericModules, showActive, filteredPO, dataSource) match
-          case (true, false, false, false, None, DataSource.Live) =>
+        (showMetadata, showExtendedModules, showGenericModules, showActive, filteredPO, includeDrafts) match
+          case (true, false, false, false, None, false) =>
             service
               .allMetadata()
               .map(xs => Ok(JsArray(xs.map { case (id, metadata) => Json.obj("id" -> id, "metadata" -> metadata) })))
-          case (false, true, false, false, None, DataSource.Live) =>
+          case (false, true, false, false, None, false) =>
             moduleViewRepository
               .all()
               .map(Ok(_))
-          case (false, false, true, false, None, ds) =>
-            val modules = ds.match
-              case DataSource.Live => service.allGenericModulesWithPOs()
-              case DataSource.All  =>
+          case (false, false, true, false, None, _) =>
+            val modules =
+              if includeDrafts then
                 for
                   live    <- service.allGenericModulesWithPOs()
                   created <- service.allNewlyCreatedGenericModulesWithPOs()
                 yield live ++ created
+              else service.allGenericModulesWithPOs()
             modules.map(xs =>
               Ok(JsArray(xs.map {
                 case (module, pos) =>
                   Json.toJsObject(module) + ("pos" -> Json.toJson(pos))
               }))
             )
-          case (false, false, false, false, None, ds) =>
-            val includeDrafts = ds match {
-              case DataSource.Live => false
-              case DataSource.All  => true
-            }
+          case (false, false, false, false, None, _) =>
             jsonRepository.allModuleCore(includeDrafts).map(Ok(_))
-          case (true, false, false, true, Some(po), DataSource.Live) =>
+          case (true, false, false, true, Some(po), false) =>
             service
               .allFromPOWithCompanion(po, activeOnly = true)
               .map(xs =>

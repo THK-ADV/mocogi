@@ -11,7 +11,7 @@ import org.scalatest.EitherValues
 import org.scalatest.OptionValues
 import parsing.types.ModuleParticipants
 
-final class RawModuleParserSpec extends AnyWordSpec with EitherValues with OptionValues {
+final class RawModuleParserSpec extends AnyWordSpec with ParserSpecHelper with EitherValues with OptionValues {
   private val parser = RawModuleParser.parser
 
   "A Raw Module parser" should {

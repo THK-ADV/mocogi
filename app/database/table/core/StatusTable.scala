@@ -7,7 +7,7 @@ import slick.jdbc.PostgresProfile.api.*
 
 private[database] final class StatusTable(tag: Tag)
     extends Table[ModuleStatus](tag, Some(Schema.Core.name), "status")
-    with IDLabelColumn[ModuleStatus] {
+    with IDLabelColumn {
   override def * =
     (
       id,

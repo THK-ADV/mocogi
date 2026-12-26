@@ -7,7 +7,5 @@ case class CommitId(value: String) extends AnyVal {
 }
 
 object CommitId {
-  val empty = CommitId("-")
-
   given Writes[CommitId] = Writes.of[String].contramap(_.value)
 }

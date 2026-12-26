@@ -5,7 +5,6 @@ import models.ModuleCore
 import models.StudyProgramView
 
 case class Payload(
-    moduleTypes: Seq[ModuleType],
     languages: Seq[ModuleLanguage],
     seasons: Seq[Season],
     people: Seq[Identity],

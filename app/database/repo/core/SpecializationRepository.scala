@@ -4,9 +4,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 import scala.concurrent.ExecutionContext
-import scala.concurrent.Future
 
-import database.repo.singleOpt
 import database.table.core.SpecializationTable
 import models.core.Specialization
 import play.api.db.slick.DatabaseConfigProvider
@@ -24,6 +22,4 @@ final class SpecializationRepository @Inject() (
   protected val tableQuery = TableQuery[SpecializationTable]
 
   protected override def idOf(t: SpecializationTable) = t.id
-
-  def get(id: String): Future[Option[Specialization]] = db.run(tableQuery.filter(_.id === id).result.singleOpt)
 }

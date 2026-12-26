@@ -2,7 +2,7 @@ package database.table
 
 import slick.jdbc.PostgresProfile.api._
 
-private[table] trait IDLabelColumn[A] {
+private[table] trait IDLabelColumn {
   self: Table[?] =>
 
   def id = column[String]("id", O.PrimaryKey)

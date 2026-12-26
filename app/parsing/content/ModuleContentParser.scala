@@ -3,16 +3,9 @@ package parsing.content
 import parser.Parser
 import parser.Parser.*
 import parser.ParserOps.*
-import parser.ParsingError
 import parsing.types.ModuleContent
-import parsing.types.Rest
 
 object ModuleContentParser {
-
-  def parse(input: String): (Either[ParsingError, (ModuleContent, ModuleContent)], Rest) = {
-    val (res, rest) = parser.parse(input)
-    (res, Rest(rest))
-  }
 
   // Note(MD4C7A): Parsed headings must match Note(MD4C7A) in
   // ContentMarkdownPrinter, mocogi-rules.mjs, and the markdown message labels.

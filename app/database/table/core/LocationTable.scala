@@ -7,7 +7,7 @@ import slick.jdbc.PostgresProfile.api.*
 
 private[database] final class LocationTable(tag: Tag)
     extends Table[ModuleLocation](tag, Some(Schema.Core.name), "location")
-    with IDLabelColumn[ModuleLocation] {
+    with IDLabelColumn {
   override def * =
     (
       id,

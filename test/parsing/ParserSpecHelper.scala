@@ -1,9 +1,14 @@
 package parsing
 
+import java.nio.file.Files
+import java.nio.file.Path
+
 import org.scalatest.wordspec.AnyWordSpec
 import parser.Parser
 
 trait ParserSpecHelper { self: AnyWordSpec =>
+
+  def withFile0[A](path: String)(input: String => A): A = input(Files.readString(Path.of(path)))
 
   def assertError[A](
       p: Parser[A],

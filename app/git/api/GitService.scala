@@ -8,7 +8,6 @@ import scala.util.control.NonFatal
 import git.GitFilePath
 import parser.ParserOps.P0
 import play.api.libs.ws.WSResponse
-import settings.SecretString
 
 private[api] trait GitService {
   import GitService.nextLinkParser
@@ -19,7 +18,7 @@ private[api] trait GitService {
 
   protected def repositoryUrl() = s"${projectsUrl()}/repository"
 
-  protected def tokenHeader() = ("PRIVATE-TOKEN", SecretString.unwrap(apiConfig.accessToken))
+  protected def tokenHeader() = ("PRIVATE-TOKEN", apiConfig.accessToken)
 
   protected def parseErrorMessage(res: WSResponse): GitApiException = {
     val message =

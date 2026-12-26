@@ -96,7 +96,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
 
   /** Prints `p` like a module file in Git. */
   private def printOf(p: ModuleProtocol): Print = {
-    val metadata = new MetadataYamlPrinter(2)
+    val metadata = new MetadataYamlPrinter()
       .printer(scheme)
       .print((moduleId, p.metadata), new StringBuilder())
       .fold(e => fail(e.toString), _.toString)
@@ -150,7 +150,7 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
       reviews,
       mock[StudyProgramDirectorsRepository],
       mrs,
-      GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "catalogs", "companions"),
+      GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "companions"),
       GitReviewConfig("auto-approved", "review-required", "review-bypass"),
       keysToReview,
       summon

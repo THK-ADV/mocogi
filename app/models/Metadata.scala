@@ -15,7 +15,7 @@ case class Metadata(
     abbrev: String,
     kind: ModuleType,
     relation: Option[ModuleRelation],
-    ects: ModuleECTS,
+    ects: Double,
     language: ModuleLanguage,
     duration: Int,
     season: Season,

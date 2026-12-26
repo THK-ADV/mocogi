@@ -27,7 +27,7 @@ final class ModuleService @Inject() (
 
   def createOrUpdateMany(modules: Seq[(Module, LocalDateTime)]): Future[Unit] = repo.createOrUpdateMany(modules)
 
-  def get(id: UUID): Future[ModuleProtocol] = repo.all(Map("id" -> Seq(id.toString))).single.map(_._1)
+  def get(id: UUID): Future[ModuleProtocol] = repo.get(id).single.map(_._1)
 
   def allModuleCore(): Future[Seq[ModuleCore]] = repo.allModuleCore()
 
@@ -36,7 +36,7 @@ final class ModuleService @Inject() (
   def allNewlyCreated(): Future[Seq[ModuleCore]] = moduleCreationService.allAsModuleCore()
 
   def allMetadata(): Future[Seq[(Option[UUID], MetadataProtocol)]] =
-    repo.all(Map.empty).map(_.map { case (module, _) => (module.id, module.metadata) })
+    repo.all().map(_.map { case (module, _) => (module.id, module.metadata) })
 
   def allGenericModulesWithPOs(): Future[Seq[(ModuleCore, Seq[String])]] = repo.allGenericModulesWithPOs()
 

@@ -2,9 +2,6 @@ import scala.concurrent.duration.Duration
 
 import play.api.cache.Cached
 import play.api.http.HeaderNames.CACHE_CONTROL
-import play.api.libs.json.Json
-import play.api.libs.json.Reads
-import play.api.libs.json.Writes
 import play.api.mvc.EssentialAction
 import play.api.mvc.RequestHeader
 
@@ -31,22 +28,6 @@ package object controllers {
       }
     }
   }
-
-  implicit def listReads[A](implicit reads: Reads[A]): Reads[List[A]] = Reads.list(using reads)
-
-  given Writes[Throwable] =
-    t =>
-      Json.obj(
-        "type"    -> "exception",
-        "message" -> t.getMessage
-      )
-
-  given Writes[Exception] =
-    e =>
-      Json.obj(
-        "type"    -> "exception",
-        "message" -> e.getMessage
-      )
 
   extension (self: RequestHeader) {
     def isExtended: Boolean =

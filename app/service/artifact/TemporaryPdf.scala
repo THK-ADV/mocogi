@@ -15,7 +15,6 @@ import scala.util.Failure
 
 import ops.FileOps
 import ops.FileOps.deleteDirectory
-import service.artifact.GeneratedPdf.*
 
 /** A generated PDF in its own working directory, ready for preview or publication. */
 final class TemporaryPdf private[artifact] (val path: Path) extends AutoCloseable {
@@ -37,14 +36,14 @@ object TemporaryPdf {
 
   /** Generates a PDF in its own directory and cleans up on failure; callers must close or publish successful results. */
   def generate(filename: String, tmpDir: String)(
-      create: Path => Future[GeneratedPdf]
+      create: Path => Future[Path]
   )(using ctx: ExecutionContext): Future[TemporaryPdf] = {
     val latexFile = FileOps.createLatexFile(filename, tmpDir)
     val result    =
       try create(latexFile)
       catch { case NonFatal(error) => Future.failed(error) }
     result
-      .map(pdf => new TemporaryPdf(pdf.path))
+      .map(pdf => new TemporaryPdf(pdf))
       .andThen { case Failure(_) => latexFile.getParent.deleteDirectory() }
   }
 }

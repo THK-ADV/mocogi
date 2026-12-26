@@ -23,7 +23,6 @@ exam_phase.short.off_schedule=Außerhalb
 exam_phase.short.none=TBA
 
 # Module Keys
-all.label=Neues Modul
 metadata.title.label=Modulbezeichnung
 metadata.title.desc=
 metadata.abbrev.label=Modulabkürzung
@@ -149,7 +148,6 @@ latex.module_catalog.frequency=Häufigkeit des Angebots
 latex.module_catalog.module_management=Modulverantwortliche*r
 latex.module_catalog.lecturer=Dozierende
 latex.module_catalog.assessment_method=Prüfungsformen
-latex.module_catalog.workload=Workload
 latex.module_catalog.workload.contact_hours=Präsenzzeit
 latex.module_catalog.workload.self_study=Selbststudium
 latex.module_catalog.workload.lecture={0} h Vorlesung
@@ -162,18 +160,13 @@ latex.module_catalog.prerequisite.recommended=Empfohlene Voraussetzungen
 latex.module_catalog.prerequisite.required=Zwingende Voraussetzungen
 latex.module_catalog.prerequisite.attendance=Anwesenheitspflicht
 latex.module_catalog.prerequisite.assessment=Prüfungsvorleistung
-latex.module_catalog.prerequisite.module=Module
-latex.module_catalog.po=Verwendung des Moduls in weiteren Studiengängen
 latex.module_catalog.po_short=Verwendung des Moduls in weiteren Studiengängen
 latex.module_catalog.last_modified=Letzte Aktualisierung am
-latex.module_catalog.parent=Besteht aus den Teilmodulen
-latex.module_catalog.child=Gehört zum Modul
 latex.module_catalog.content.learning_outcome=Learning Outcome
 latex.module_catalog.content.module=Modulinhalte
 latex.module_catalog.content.teaching_methods=Lehr- und Lernmethoden
 latex.module_catalog.content.reading=Empfohlene Literatur
 latex.module_catalog.content.particularities=Besonderheiten
-latex.module_catalog.season=Jedes {0}
 
 # Latex Exam Lists
 latex.exam_lists.title=Prüfungsliste
@@ -193,19 +186,3 @@ latex.exam_lists.table.header.examPhases=Prüfungsphasen
 latex.exam_lists.table.header.registrationPeriod=Anmeldezeitraum
 latex.exam_lists.table.header.continuation=Fortsetzung der Module…
 latex.exam_lists.table.footer.continuation=Fortsetzung auf der nächsten Seite
-
-# Module Examination
-module.exam.written-exam.label=Klausurarbeit
-module.exam.written-exam-answer-choice-method.label=Schriftliche Prüfung im Antwortwahlverfahren
-module.exam.oral-exam.label=Mündliche Prüfung
-module.exam.home-assignment.label=Hausarbeit
-module.exam.open-book-exam.label=Open-Book-Ausarbeitung
-module.exam.project.label=Projektarbeit
-module.exam.portfolio.label=Lernportfolio
-module.exam.practical-report.label=Praktikumsbericht
-module.exam.oral-contribution.label=Mündlicher Beitrag
-module.exam.certificate-achievement.label=Testat/Zwischentestat
-module.exam.performance-assessment.label=Performanzprüfung
-module.exam.role-play.label=Rollenspiel
-module.exam.admission-colloquium.label=Zugangskolloquium
-module.exam.specimen.label=Präparat

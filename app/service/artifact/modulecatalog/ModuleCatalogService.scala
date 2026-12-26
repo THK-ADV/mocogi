@@ -3,6 +3,7 @@ package service.artifact.modulecatalog
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -15,14 +16,12 @@ import scala.collection.mutable.ListBuffer
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.jdk.CollectionConverters.*
-import scala.util.control.NonFatal
 import scala.util.Try
 import scala.util.Using
 
 import cats.data.NonEmptyList
 import cli.GitCLI
 import cli.LatexCompiler.compile
-import cli.LatexCompiler.getPdf
 import database.repo.core.*
 import database.repo.ModuleCatalogRepository
 import database.view.StudyProgramViewRepository
@@ -30,7 +29,6 @@ import models.*
 import models.artifact.PublishedDocument
 import ops.toFuture
 import ops.FileOps
-import ops.FileOps.copy
 import ops.FileOps.foreachFileOfDirectory
 import permission.Permissions
 import play.api.i18n.Lang
@@ -43,7 +41,6 @@ import printing.latex.ModuleCatalogLatexPrinter
 import printing.latex.Payload
 import printing.latex.TextIntroRewriter
 import printing.latex.WordLatexPrinter
-import service.artifact.GeneratedPdf
 import service.artifact.ModulePreview
 import service.artifact.POModules
 import service.artifact.TemporaryPdf
@@ -327,7 +324,6 @@ private[artifact] object ModuleCatalogService {
 final class ModuleCatalogService @Inject() (
     moduleService: ModuleService,
     studyProgramViewRepo: StudyProgramViewRepository,
-    moduleTypeRepository: ModuleTypeRepository,
     languageRepository: LanguageRepository,
     seasonRepository: SeasonRepository,
     identityRepo: IdentityRepository,
@@ -432,8 +428,8 @@ final class ModuleCatalogService @Inject() (
       _    = copyAssets(latexFile.getParent)
       content <- print(poOnly, prep, all, lang, semester)
       path = Files.writeString(latexFile, content.toString)
-      pdf <- compile(path).flatMap(_ => getPdf(path)).toFuture
-    } yield GeneratedPdf(pdf)
+      pdf <- compile(path).toFuture
+    } yield pdf
   }
 
   /**
@@ -457,7 +453,6 @@ final class ModuleCatalogService @Inject() (
   ): Future[StringBuilder] = {
     val liveModules       = moduleService.allModuleCore()
     val createdModules    = moduleService.allNewlyCreated()
-    val moduleTypes       = moduleTypeRepository.list()
     val languages         = languageRepository.list()
     val seasons           = seasonRepository.list()
     val people            = identityRepo.list()
@@ -467,7 +462,6 @@ final class ModuleCatalogService @Inject() (
     for {
       liveModules       <- liveModules
       createdModules    <- createdModules
-      moduleTypes       <- moduleTypes
       languages         <- languages
       seasons           <- seasons
       people            <- people
@@ -475,7 +469,6 @@ final class ModuleCatalogService @Inject() (
       currentPO         <- currentPO
     } yield {
       val payload = Payload(
-        moduleTypes,
         languages,
         seasons,
         people,
@@ -498,17 +491,9 @@ final class ModuleCatalogService @Inject() (
     }
   }
 
-  // TODO: same for prod catalog
   private def copyAssets(parentDir: Path): Unit =
-    try {
-      Paths.get(pdfConfig.assetsDir).foreachFileOfDirectory { path =>
-        path.copy(parentDir).match {
-          case Left(err) => throw Exception(s"failed to copy assets into media folder: $err")
-          case Right(_)  =>
-        }
-      }
-    } catch {
-      case NonFatal(e) => throw Exception(e)
+    Paths.get(pdfConfig.assetsDir).foreachFileOfDirectory { path =>
+      Files.copy(path, parentDir.resolve(path.getFileName), StandardCopyOption.REPLACE_EXISTING)
     }
 
   private def introSnippet(dir: Path, po: String): Option[LatexContentSnippet] =

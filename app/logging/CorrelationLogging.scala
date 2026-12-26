@@ -9,8 +9,6 @@ opaque type CorrelationId = UUID
 object CorrelationId {
   def random(): CorrelationId = UUID.randomUUID()
 
-  def fromUUID(value: UUID): CorrelationId = value
-
   extension (id: CorrelationId) {
     def value: UUID = id
   }

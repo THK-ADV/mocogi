@@ -37,7 +37,7 @@ final class ModuleRepositorySpec
   override def beforeAll(): Unit = TestDb.start()
 
   test("retrieve assembles module dependencies without duplicates") {
-    val result = await(repository.all(Map("id" -> Seq(parentId.toString))))
+    val result = await(repository.get(parentId))
 
     result should have size 1
     val module = result.head._1
@@ -49,7 +49,7 @@ final class ModuleRepositorySpec
   }
 
   test("retrieve returns an empty result for an unknown module") {
-    val result = await(repository.all(Map("id" -> Seq(UUID.randomUUID().toString))))
+    val result = await(repository.get(UUID.randomUUID()))
 
     result shouldBe empty
   }

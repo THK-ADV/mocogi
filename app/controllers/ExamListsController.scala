@@ -6,7 +6,6 @@ import javax.inject.Singleton
 
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
-import scala.util.control.NonFatal
 
 import auth.AuthorizationAction
 import controllers.actions.UserResolveAction
@@ -70,7 +69,7 @@ final class ExamListsController @Inject() (
           service
             .preview(po, r.body)
             .map(_.fold(poNotFound(po))(pdf => Ok.sendPath(pdf.path, onClose = () => pdf.close()).as(MimeTypes.PDF)))
-            .recover(failure(r))
+            .recover(failure)
         case _ => Future.successful(UnsupportedMediaType(s"expected media type: ${MimeTypes.PDF}"))
       }
     }
@@ -87,7 +86,7 @@ final class ExamListsController @Inject() (
   /** Publishes the exam list for the semester of the configuration. */
   def publish(po: String): Action[ExamListConfig] =
     auth(config).andThen(resolveUser).andThen(canCreateArtifact(po)).async { r =>
-      service.publish(po, r.body).map(if _ then NoContent else poNotFound(po)).recover(failure(r))
+      service.publish(po, r.body).map(if _ then NoContent else poNotFound(po)).recover(failure)
     }
 
   /** Parses a configuration and rejects it with all validation errors. */
@@ -99,8 +98,7 @@ final class ExamListsController @Inject() (
 
   private def poNotFound(po: String) = NotFound(Json.obj("message" -> s"po $po not found"))
 
-  private def failure(r: RequestHeader): PartialFunction[Throwable, Result] = {
+  private def failure: PartialFunction[Throwable, Result] = {
     case e: ExamListConfigException => BadRequest(Json.obj("message" -> e.getMessage))
-    case NonFatal(e)                => clientErrors.internalServerError(r, e)
   }
 }

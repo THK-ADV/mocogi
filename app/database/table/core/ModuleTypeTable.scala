@@ -7,7 +7,7 @@ import slick.jdbc.PostgresProfile.api.*
 
 private[database] final class ModuleTypeTable(tag: Tag)
     extends Table[ModuleType](tag, Some(Schema.Core.name), "module_type")
-    with IDLabelColumn[ModuleType] {
+    with IDLabelColumn {
   override def * =
     (
       id,

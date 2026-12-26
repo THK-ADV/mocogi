@@ -13,7 +13,6 @@ import org.scalatest.EitherValues
 import org.scalatest.OptionValues
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import parsing.types.*
-import parsing.withFile0
 import parsing.ParserSpecHelper
 
 class THKV1ParserSpec

@@ -26,7 +26,6 @@ final class ModuleRepository @Inject() (
     val dbConfigProvider: DatabaseConfigProvider,
     private implicit val ctx: ExecutionContext
 ) extends HasDatabaseConfigProvider[JdbcProfile]
-    with Filterable[ModuleDbEntry, ModuleTable]
     with Logging {
 
   import profile.api.*
@@ -47,25 +46,6 @@ final class ModuleRepository @Inject() (
 
   private val modulePOOptionalTable =
     TableQuery[ModulePOOptionalTable]
-
-  protected val makeFilter: PartialFunction[(String, String), ModuleTable => Rep[
-    Boolean
-  ]] = {
-    case ("user", value) =>
-      t =>
-        moduleResponsibilityTable
-          .filter(r => r.module === t.id && r.isIdentity(value))
-          .exists
-    case ("id", value) => _.id === UUID.fromString(value)
-    case ("po", value) =>
-      t =>
-        modulePOMandatoryTable
-          .filter(a => a.module === t.id && a.fullPo === value)
-          .exists ||
-          modulePOOptionalTable
-            .filter(a => a.module === t.id && a.fullPo === value)
-            .exists
-  }
 
   def createOrUpdateMany(modules: Seq[(Module, LocalDateTime)]) = {
     def upsertActions =
@@ -117,7 +97,9 @@ final class ModuleRepository @Inject() (
     } yield result
   }
 
-  def all(filter: Map[String, Seq[String]]) = retrieve(allWithFilter(filter))
+  def all() = retrieve(tableQuery)
+
+  def get(id: UUID) = retrieve(tableQuery.filter(_.id === id))
 
   def allModuleCore() =
     db.run(
@@ -239,7 +221,7 @@ final class ModuleRepository @Inject() (
       module.metadata.title,
       module.metadata.abbrev,
       module.metadata.kind.id,
-      module.metadata.ects.value,
+      module.metadata.ects,
       module.metadata.language.id,
       module.metadata.duration,
       module.metadata.season.id,

@@ -21,18 +21,6 @@ private[database] final class ModuleResponsibilityTable(tag: Tag)
 
   def responsibilityType = column[ResponsibilityType]("responsibility_type", O.PrimaryKey)
 
-  def isModuleManager = {
-    val moduleManger: ResponsibilityType = ResponsibilityType.ModuleManagement
-    this.responsibilityType === moduleManger
-  }
-
-  def isLecturer = {
-    val lecturer: ResponsibilityType = ResponsibilityType.Lecturer
-    this.responsibilityType === lecturer
-  }
-
-  def isIdentity(identity: String) = this.identity.toLowerCase === identity.toLowerCase
-
   override def * =
     (
       module,

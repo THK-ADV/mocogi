@@ -19,13 +19,6 @@ package object table {
     MappedColumnType
       .base[ResponsibilityType, String](_.id, ResponsibilityType.apply)
 
-  implicit val prerequisiteTypeColumnType: BaseColumnType[PrerequisiteType] =
-    MappedColumnType
-      .base[PrerequisiteType, String](
-        _.id,
-        PrerequisiteType.apply
-      )
-
   implicit val moduleDraftStatusColumnType: BaseColumnType[ModuleDraftSource] =
     MappedColumnType
       .base[ModuleDraftSource, String](_.id, ModuleDraftSource.apply)

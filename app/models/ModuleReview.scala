@@ -24,7 +24,5 @@ object ModuleReview extends JsonNullWritable {
   type DB     = ModuleReview[String, String]
   type Atomic = ModuleReview[IDLabel, Identity.Person]
 
-  implicit def writesDb: Writes[DB] = Json.writes
-
   implicit def writesAtomic: Writes[Atomic] = Json.writes
 }

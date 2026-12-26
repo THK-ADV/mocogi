@@ -4,7 +4,6 @@ import java.time.LocalDateTime
 import javax.inject.Inject
 import javax.inject.Named
 
-import scala.collection.mutable.ListBuffer
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.util.Failure
@@ -47,78 +46,32 @@ final class MainPushEventHandler @Inject() (
       )
       .map(CommitId.apply)
 
-  private def parseFilesOfLastCommit(json: JsValue, lastCommit: CommitId) =
-    for {
-      commits     <- json.\("commits").validate[JsArray]
-      mergeCommit <- commits.value.find(_.\("id").validate[String].map(_ == lastCommit.value).getOrElse(false)) match {
+  /** Module files added or modified by the last commit of the push. */
+  private def parseModuleFiles(json: JsValue, lastCommit: CommitId): JsResult[List[ModuleFile]] =
+    json.\("commits").validate[JsArray].flatMap {
+      _.value.find(_.\("id").asOpt[String].contains(lastCommit.value)) match {
         case Some(commit) =>
           for {
             added     <- commit.\("added").validate[List[String]]
             modified  <- commit.\("modified").validate[List[String]]
-            removed   <- commit.\("removed").validate[List[String]]
             timestamp <- commit.\("timestamp").validate[LocalDateTime]
-          } yield (
-            added.map(GitFilePath.apply),
-            modified.map(GitFilePath.apply),
-            removed.map(GitFilePath.apply),
-            timestamp
-          )
+          } yield (added ++ modified).map(GitFilePath(_)).flatMap(p => p.moduleId.map(ModuleFile(p, _, timestamp)))
         case None => JsError(s"expected commit with id ${lastCommit.value}")
       }
-    } yield mergeCommit
+    }
 
-  private def parse(json: JsValue)(implicit repositoryConfig: GitRepositoryConfig) =
+  private def parse(json: JsValue): JsResult[(Branch, List[ModuleFile])] =
     for {
-      branch                                <- parseBranch(json)
-      afterCommit                           <- parseCommit(json, "after")
-      _                                     <- parseCommit(json, "before")
-      (added, modified, deleted, timestamp) <- parseFilesOfLastCommit(json, afterCommit)
-    } yield (
-      branch,
-      GitChanges(toGitFiles(added, modified, deleted, timestamp), afterCommit)
-    )
-
-  private def toGitFiles(
-      added: List[GitFilePath],
-      modified: List[GitFilePath],
-      deleted: List[GitFilePath],
-      timestamp: LocalDateTime
-  )(implicit repositoryConfig: GitRepositoryConfig): List[GitFile] = {
-    val builder = ListBuffer.empty[GitFile]
-    added.foreach { path =>
-      val status = GitFileStatus.Added
-      builder += path.fold(
-        GitFile.ModuleFile(path, _, status, timestamp),
-        GitFile.ModuleCatalogFile(path, status),
-        GitFile.Other(path, status)
-      )
-    }
-    modified.foreach { path =>
-      val status = GitFileStatus.Modified
-      builder += path.fold(
-        GitFile.ModuleFile(path, _, status, timestamp),
-        GitFile.ModuleCatalogFile(path, status),
-        GitFile.Other(path, status)
-      )
-    }
-    deleted.foreach { path =>
-      val status = GitFileStatus.Removed
-      builder += path.fold(
-        GitFile.ModuleFile(path, _, status, timestamp),
-        GitFile.ModuleCatalogFile(path, status),
-        GitFile.Other(path, status)
-      )
-    }
-    builder.toList
-  }
-
-  private def filesToDownload(files: List[GitFile]): List[GitFile.ModuleFile] =
-    files.collect { case module: GitFile.ModuleFile if !module.status.isRemoved => module }
+      branch      <- parseBranch(json)
+      afterCommit <- parseCommit(json, "after")
+      _           <- parseCommit(json, "before")
+      files       <- parseModuleFiles(json, afterCommit)
+    } yield (branch, files)
 
   private def downloadGitFiles(
       branch: Branch,
-      moduleFiles: List[GitFile.ModuleFile]
-  ): Future[List[(GitFile.ModuleFile, GitFileContent)]] =
+      moduleFiles: List[ModuleFile]
+  ): Future[List[(ModuleFile, GitFileContent)]] =
     Future.sequence(moduleFiles.map { file =>
       val downloaded = for {
         content      <- downloadService.downloadFileContent(file.path, branch)
@@ -134,11 +87,10 @@ final class MainPushEventHandler @Inject() (
     case HandleEvent(json, incomingCorrelationId) =>
       given CorrelationId = incomingCorrelationId
       parse(json) match {
-        case JsSuccess((branch, gitChanges), _) =>
+        case JsSuccess((branch, moduleFiles), _) =>
           if (branch != repositoryConfig.mainBranch) {
             logger.infoC(s"main push skipped branch=${branch.value} reason=not_main_branch")
           } else {
-            val moduleFiles = filesToDownload(gitChanges.entries)
             if (moduleFiles.isEmpty) {
               logger.infoC(s"main push skipped branch=${branch.value} reason=empty_changes")
             } else {

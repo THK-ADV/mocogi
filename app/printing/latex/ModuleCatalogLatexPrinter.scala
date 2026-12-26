@@ -10,7 +10,6 @@ import models.*
 import models.core.*
 import monocle.macros.GenLens
 import monocle.Lens
-import ops.appendOpt
 import parsing.types.ModuleContent
 import play.api.i18n.Lang
 import play.api.i18n.MessagesApi
@@ -128,7 +127,7 @@ final class ModuleCatalogLatexPrinter(
     builder.append("\\documentclass[11pt, oneside]{article}")
     packages()
     commands()
-    headlineFormats
+    headlineFormats()
     builder.append(s"""
                       |\\begin{document}
                       |\\selectlanguage{${strings.languagePackage}}""".stripMargin)
@@ -332,14 +331,12 @@ final class ModuleCatalogLatexPrinter(
                 |\usepackage{parskip} % customize paragraph style
                 |\usepackage{calc} % for calculating the width of the table
                 |\usepackage{float} % for the H option of the figure environment""".stripMargin)
-      .appendOpt(
-        Option.when(isPreview)(
-          s"""
-             |\\usepackage[colorspec=0.9,text=${strings.previewLabel}]{draftwatermark} % watermark""".stripMargin
-        )
+      .append(
+        if isPreview then s"\n\\usepackage[colorspec=0.9,text=${strings.previewLabel}]{draftwatermark} % watermark"
+        else ""
       )
 
-  private def headlineFormats(implicit builder: StringBuilder) =
+  private def headlineFormats() =
     builder
       .append("""% compact headings; module content remains on separate lines even at deeper levels
                 |\titleformat{\section}[hang]{\normalfont\LARGE\bfseries}{\thesection}{1em}{}
@@ -550,7 +547,7 @@ final class ModuleCatalogLatexPrinter(
 
     def durationRow = s"${module.metadata.duration} ${strings.semesterLabel}"
 
-    sectionWithRef(module.metadata.title, module.id, parent.nonEmpty)
+    sectionWithRef(module.metadata.title, module.id.get, parent.nonEmpty)
 
     // print the first part of the table
     printTable(
@@ -707,15 +704,9 @@ final class ModuleCatalogLatexPrinter(
     }
   }
 
-  private def sectionWithRef(text: String, id: Option[UUID], isChild: Boolean)(implicit builder: StringBuilder) = {
-    val title = escape(text)
-    id match
-      case Some(id) =>
-        val ref = s"\\label{sec:${id.toString}}"
-        if isChild then builder.append(s"\\subsubsection{$title}$ref\n")
-        else builder.append(s"\\subsection{$title}$ref\n")
-      case None =>
-        if isChild then builder.append(s"\\subsubsection{$title}\n") else builder.append(s"\\subsection{$title}\n")
+  private def sectionWithRef(text: String, id: UUID, isChild: Boolean) = {
+    val command = if isChild then "subsubsection" else "subsection"
+    builder.append(s"\\$command{${escape(text)}}\\label{sec:$id}\n")
   }
 
 }

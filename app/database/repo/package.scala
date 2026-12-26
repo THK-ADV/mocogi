@@ -20,13 +20,5 @@ package object repo {
             DBIO.failed(new Exception(s"expected one element, but found: $xs"))
         }
       )
-
-    def singleOpt(using ExecutionContext): DBIO[Option[A]] =
-      self.flatMap(xs =>
-        xs.size match {
-          case 1 => DBIO.successful(Some(xs.head))
-          case _ => DBIO.successful(None)
-        }
-      )
   }
 }

@@ -7,7 +7,6 @@ import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.util.Failure
-import scala.util.Success
 
 import database.repo.core.StudyProgramDirectorsRepository
 import database.repo.core.StudyProgramDirectorsRepository.StudyProgramDirector
@@ -94,7 +93,6 @@ final class ModuleReviewService @Inject() (
     action.andThen {
       case Failure(e) =>
         logger.errorC(s"module review create failed module=$moduleId actor=${author.id}", e)
-      case Success(_) => ()
     }
   }
 
@@ -123,7 +121,6 @@ final class ModuleReviewService @Inject() (
     action.andThen {
       case Failure(e) =>
         logger.errorC(s"module review fast forward failed module=$moduleId actor=${author.id}", e)
-      case Success(_) => ()
     }
   }
 
@@ -159,7 +156,6 @@ final class ModuleReviewService @Inject() (
       .andThen {
         case Failure(e) =>
           logger.failureC(s"module review delete failed module=$moduleId", e)
-        case Success(_) => ()
       }
   }
 
@@ -240,7 +236,6 @@ final class ModuleReviewService @Inject() (
           s"module review update failed actor=${reviewer.id} approved=$approve reviews=${ids.size}",
           e
         )
-      case Success(_) => ()
     }
   }
 

@@ -5,7 +5,6 @@ import javax.inject.Singleton
 
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
-import scala.util.control.NonFatal
 import scala.util.Failure
 import scala.util.Success
 
@@ -88,7 +87,6 @@ final class ModuleCatalogController @Inject() (
               .map(pdf => Ok.sendPath(pdf.path, onClose = () => pdf.close()).as(MimeTypes.PDF))
               .recover {
                 case e: ModuleCatalogConfigException => clientErrors.badRequest(r, e)
-                case NonFatal(e)                     => clientErrors.internalServerError(r, e)
               }
           case _ => Future.successful(UnsupportedMediaType(s"expected media type: ${MimeTypes.PDF}"))
         }
@@ -102,7 +100,6 @@ final class ModuleCatalogController @Inject() (
       .async { r =>
         catalogService.publish(po, r.body).map(_ => NoContent).recover {
           case e: ModuleCatalogConfigException => clientErrors.badRequest(r, e)
-          case NonFatal(e)                     => clientErrors.internalServerError(r, e)
         }
       }
 

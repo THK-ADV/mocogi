@@ -9,7 +9,6 @@ import scala.concurrent.ExecutionContext
 import auth.AuthorizationAction
 import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
-import controllers.json.JsonNullWritable
 import database.repo.PermissionRepository
 import models.ModuleKeysToReview
 import permission.ModuleDraftCheck
@@ -42,8 +41,7 @@ final class ModuleDraftReviewController @Inject() (
     with ModuleDraftCheck
     with ModuleReviewCheck
     with UserResolveAction
-    with Logging
-    with JsonNullWritable {
+    with Logging {
 
   given Reads[ModuleReviewRequest] =
     js =>

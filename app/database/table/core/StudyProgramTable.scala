@@ -14,7 +14,7 @@ private[database] case class StudyProgramDbEntry(
 
 private[database] final class StudyProgramTable(tag: Tag)
     extends Table[StudyProgramDbEntry](tag, Some(Schema.Core.name), "study_program")
-    with IDLabelColumn[StudyProgramDbEntry] {
+    with IDLabelColumn {
 
   def degree = column[String]("degree")
 

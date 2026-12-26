@@ -11,7 +11,8 @@ import scala.util.Success
 import database.repo.schedule.ModuleTeachingUnitRepository
 import database.repo.ExamListRepository
 import database.view.ModuleViewRepository
-import git.subscriber.ModuleSubscribers.Handle
+import git.subscriber.ModuleDatabaseActor.Handle
+import git.ModuleFile
 import logging.errorC
 import logging.infoC
 import logging.CorrelationId
@@ -21,6 +22,10 @@ import play.api.Logging
 import service.ModuleCreationService
 import service.ModuleService
 import service.ModuleUpdatePermissionService
+
+object ModuleDatabaseActor {
+  case class Handle(modules: Seq[(Module, ModuleFile)], correlationId: CorrelationId)
+}
 
 final class ModuleDatabaseActor @Inject() (
     moduleService: ModuleService,

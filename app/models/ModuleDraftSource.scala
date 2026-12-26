@@ -1,7 +1,5 @@
 package models
 
-import play.api.libs.json.Format
-
 sealed trait ModuleDraftSource {
   def id: String
   def isAdded: Boolean
@@ -9,9 +7,6 @@ sealed trait ModuleDraftSource {
 }
 
 object ModuleDraftSource {
-
-  implicit val fmt: Format[ModuleDraftSource] =
-    Format.of[String].bimap(apply, _.id)
 
   case object Added extends ModuleDraftSource {
     override val id: String       = "added"

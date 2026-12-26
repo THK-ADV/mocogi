@@ -7,7 +7,6 @@ final case class GitRepositoryConfig(
     mainBranch: Branch,
     previewBranch: Branch,
     modulesPath: String,
-    moduleCatalogsPath: String,
     moduleCompanionsPath: String
 )
 
@@ -17,7 +16,6 @@ object GitRepositoryConfig {
       mainBranch = Branch(configuration.nonEmptyString("git.mainBranch")),
       previewBranch = Branch(configuration.nonEmptyString("git.draftBranch")),
       modulesPath = configuration.nonEmptyString("git.modulesFolder"),
-      moduleCatalogsPath = configuration.nonEmptyString("git.moduleCatalogsFolder"),
       moduleCompanionsPath = configuration.nonEmptyString("git.moduleCompanionFolder")
     )
 }

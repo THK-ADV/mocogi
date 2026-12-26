@@ -324,7 +324,7 @@ final class MergeEventHandler @Inject() (
     }
     for
       changes   <- mergeRequestApiService.getChanges(mrId, sha)
-      downloads <- Future.traverse(changes.map(_.path).filter(_.isModule(using repositoryConfig)))(path =>
+      downloads <- Future.traverse(changes.filter(_.isModule(using repositoryConfig)))(path =>
         fileService.download(path, ref).map(path -> _)
       )
       files   = downloads.flatMap(_._2).map(f => Print(f._1.value))

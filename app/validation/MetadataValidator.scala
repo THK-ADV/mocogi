@@ -37,11 +37,11 @@ object MetadataValidator {
       case None => Right(None)
     }
 
-  def ectsValidator: Validator[Double, ModuleECTS] =
+  def ectsValidator: Validator[Double, Double] =
     Validator { ectsValue =>
       Either.cond(
         ectsValue != 0,
-        ModuleECTS(ectsValue),
+        ectsValue,
         List("ects value must be set")
       )
     }
@@ -166,7 +166,7 @@ object MetadataValidator {
   def participantsValidatorAdapter: Validator[ParsedMetadata, Option[ModuleParticipants]] =
     participantsValidator.pullback(_.participants)
 
-  def ectsValidatorAdapter: Validator[ParsedMetadata, ModuleECTS] = ectsValidator.pullback(_.credits)
+  def ectsValidatorAdapter: Validator[ParsedMetadata, Double] = ectsValidator.pullback(_.credits)
 
   def prerequisitesValidatorAdapter(
       lookup: Lookup

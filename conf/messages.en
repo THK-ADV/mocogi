@@ -23,7 +23,6 @@ exam_phase.short.off_schedule=Outside
 exam_phase.short.none=TBA
 
 # Module Keys
-all.label=New module
 metadata.title.label=Modulbezeichnung
 metadata.title.desc=
 metadata.abbrev.label=Modulabkürzung
@@ -91,12 +90,6 @@ content.recommendedReading.desc=
 content.particularities.label=Besonderheiten
 content.particularities.desc=
 
-# Module Review
-module_review.notification.subject=???
-module_review.notification.opening=???
-module_review.notification.body=???
-module_review.notification.closing=???
-
 # Markdown
 # Note(MD4C7A): These labels must match Note(MD4C7A) in the content parser,
 # content printer, and mocogi-rules.mjs.
@@ -142,7 +135,6 @@ latex.module_catalog.frequency=Frequency
 latex.module_catalog.module_management=Module Coordinator
 latex.module_catalog.lecturer=Lecturers
 latex.module_catalog.assessment_method=Assessment Method
-latex.module_catalog.workload=Workload
 latex.module_catalog.workload.contact_hours=Contact hours
 latex.module_catalog.workload.self_study=Self-study
 latex.module_catalog.workload.lecture={0} h Lecture
@@ -155,18 +147,13 @@ latex.module_catalog.prerequisite.recommended=Recommended Prerequisites
 latex.module_catalog.prerequisite.required=Required Prerequisites
 latex.module_catalog.prerequisite.attendance=Attendance Requirement
 latex.module_catalog.prerequisite.assessment=Assessment Prerequisite
-latex.module_catalog.prerequisite.module=Modules
-latex.module_catalog.po=Use of the Module in Other Degree Programs
 latex.module_catalog.po_short=Used in other Programs
 latex.module_catalog.last_modified=Last update at
-latex.module_catalog.parent=Consists of the submodules
-latex.module_catalog.child=Part of module
 latex.module_catalog.content.learning_outcome=Learning Outcome
 latex.module_catalog.content.module=Module Content
 latex.module_catalog.content.teaching_methods=Teaching and Learning Methods
 latex.module_catalog.content.reading=Recommended Reading
 latex.module_catalog.content.particularities=Particularities
-latex.module_catalog.season=Each {0}
 
 # Latex Exam Lists
 latex.exam_lists.title=Exam List
@@ -186,19 +173,3 @@ latex.exam_lists.table.header.examPhases=Exam phases
 latex.exam_lists.table.header.registrationPeriod=Registration period
 latex.exam_lists.table.header.continuation=Continuation of Modules…
 latex.exam_lists.table.footer.continuation=Continued on next page
-
-# Module Examination
-module.exam.written-exam.label=written examination
-module.exam.written-exam-answer-choice-method.label=written multiple-choice examination
-module.exam.oral-exam.label=oral examination
-module.exam.home-assignment.label=term paper
-module.exam.open-book-exam.label=open book examination
-module.exam.project.label=project
-module.exam.portfolio.label=learning portfolio
-module.exam.practical-report.label=lab report
-module.exam.oral-contribution.label=oral report
-module.exam.certificate-achievement.label=certificate of achievement/interim certificate of achievement
-module.exam.performance-assessment.label=performance assessment
-module.exam.role-play.label=role play
-module.exam.admission-colloquium.label=admission colloquium
-module.exam.specimen.label=specimen

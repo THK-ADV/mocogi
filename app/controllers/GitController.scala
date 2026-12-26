@@ -17,9 +17,8 @@ import git.api.GitCommitService
 import git.api.GitFileService
 import git.api.GitRepositoryService
 import git.publisher.ModulePublisher
-import git.GitFile
-import git.GitFileStatus
 import git.GitRepositoryConfig
+import git.ModuleFile
 import logging.errorC
 import logging.infoC
 import logging.CorrelationId
@@ -81,10 +80,9 @@ final class GitController @Inject() (
                     val moduleId = path.moduleId(using repositoryConfig)
                     assume(moduleId.isDefined, s"expected module id for ${path.value}")
                     (
-                      GitFile.ModuleFile(
+                      ModuleFile(
                         path,
                         path.moduleId(using repositoryConfig).get,
-                        GitFileStatus.Modified,
                         lastModified
                       ),
                       content

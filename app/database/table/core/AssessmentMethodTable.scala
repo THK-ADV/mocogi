@@ -8,7 +8,7 @@ import slick.jdbc.PostgresProfile.api.*
 
 private[database] final class AssessmentMethodTable(tag: Tag)
     extends Table[AssessmentMethodDefinition](tag, Some(Schema.Core.name), "assessment_method")
-    with IDLabelColumn[AssessmentMethodDefinition] {
+    with IDLabelColumn {
 
   import database.table.given_BaseColumnType_AssessmentMethodSource
 
