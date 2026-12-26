@@ -36,6 +36,8 @@ DROP FUNCTION IF EXISTS get_generic_module_options;
 
 DROP FUNCTION IF EXISTS generic_modules_for_po;
 
+DROP FUNCTION IF EXISTS modules.generic_modules_for_po;
+
 DROP FUNCTION IF EXISTS exams.exam_list_options;
 
 DROP FUNCTION IF EXISTS exams.exam_pool;
@@ -657,37 +659,6 @@ CREATE OR REPLACE FUNCTION modules.get_generic_module_options(module_id uuid)
       JOIN modules.module m ON m.id = opt.module
     WHERE
       instance_of = module_id) AS m;
-$$;
-
--- Returns active generic modules for a PO, combining published rows with
--- preview-only created modules. Only mandatory PO assignments are considered.
-CREATE OR REPLACE FUNCTION modules.generic_modules_for_po(po_id text)
-  RETURNS jsonb
-  LANGUAGE sql
-  STABLE
-  AS $$
-  SELECT
-    coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'title', m.title, 'abbrev', m.abbrev)), '[]'::jsonb)
-  FROM( SELECT DISTINCT ON(m.id)
-      m.id AS id,
-      m.title AS title,
-      m.abbrev AS abbrev
-    FROM
-      modules.module m
-      JOIN modules.module_po_mandatory po ON po.module = m.id
-        AND po.po = po_id
-    WHERE
-      m.module_type = 'generic_module'
-      AND m.status = 'active'
-    UNION( SELECT DISTINCT ON(cm.module)
-        cm.module AS id,
-        cm.module_title AS title,
-        cm.module_abbrev AS abbrev
-      FROM
-        modules.created_module_in_draft cm
-      WHERE
-        cm.module_type = 'generic_module'
-        AND po_id = ANY(module_mandatory_pos))) AS m;
 $$;
 
 -- Exposes core module management metadata for callers that need the full module

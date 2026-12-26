@@ -18,11 +18,6 @@ final class JSONRepository @Inject() (
 ) extends HasDatabaseConfigProvider[JdbcProfile] {
   import profile.api.*
 
-  def getGenericModulesForPO(po: String): Future[String] = {
-    val query = sql"select modules.generic_modules_for_po($po::text)".as[String].head
-    db.run(query)
-  }
-
   def allModuleCore(includeDraft: Boolean): Future[String] = {
     val query = sql"select modules.module_core($includeDraft::boolean)".as[String].head
     db.run(query)
