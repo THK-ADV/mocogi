@@ -276,7 +276,7 @@ final class ExamListsLatexPrinter(
       builder.append(s"\n\\subsection*{${messages("latex.exam_lists.module_matrix.chapter")}}\n\\begin{itemize}")
       matrixColumns.foreach {
         case (_, label, abbrev) =>
-          builder.append(escape(s"\n\\item $abbrev: $label"))
+          builder.append(s"\n\\item ${escape(abbrev)}: ${escape(label)}")
       }
       if usedP then builder.append(s"\n\\item P: ${messages("latex.exam_lists.module_matrix.mandatory_module.label")}")
       if usedW then builder.append(s"\n\\item W: ${messages("latex.exam_lists.module_matrix.elective_module.label")}")
@@ -290,7 +290,7 @@ final class ExamListsLatexPrinter(
     val validityDate      = date.fold("\\rule{4cm}{0.4pt}")(_.format(dateFormat))
     val titleLabel        = messages("latex.exam_lists.title")
     val studyProgramLabel = s"${escape(strings.label(studyProgram))} PO ${studyProgram.po.version}"
-    val degreeLabel       = strings.description(studyProgram.degree)
+    val degreeLabel       = escape(strings.description(studyProgram.degree))
     val validityStatement = messages("latex.exam_lists.validity_statement", validityDate)
     builder.append(
       s"""\\begin{titlepage}
