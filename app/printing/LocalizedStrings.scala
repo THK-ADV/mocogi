@@ -96,15 +96,14 @@ final class LocalizedStrings(messages: MessagesApi)(using lang: Lang) {
       ectsFactor: Int
   ): ((String, String), (String, String), (String, String)) = {
     def contactHoursValue(wl: ModuleWorkload, total: Int, selfStudy: Int) = {
-      val nonEmptyParts = List(
+      val parts = List(
         lectureValue(wl),
         exerciseValue(wl),
         practicalValue(wl),
         seminarValue(wl),
         projectSupervisionValue(wl),
         projectWorkValue(wl)
-      ).filter(_.nonEmpty)
-      val parts = fmtCommaSeparated(nonEmptyParts)(identity)
+      ).filter(_.nonEmpty).mkString(", ")
 
       val contactHours = total - selfStudy
       if (parts.isEmpty) s"$contactHours h"
@@ -146,17 +145,4 @@ final class LocalizedStrings(messages: MessagesApi)(using lang: Lang) {
   private def projectWorkValue(wl: ModuleWorkload): String =
     if (wl.projectWork == 0) ""
     else messages("latex.module_catalog.workload.projectWork", wl.projectWork)
-
-  private def fmtCommaSeparated[A](xs: Seq[A], sep: String = ", ")(
-      f: A => String
-  ): String = {
-    val builder = new StringBuilder()
-    xs.zipWithIndex.foreach {
-      case (a, i) =>
-        builder.append(f(a))
-        if (i < xs.size - 1)
-          builder.append(sep)
-    }
-    builder.toString()
-  }
 }
