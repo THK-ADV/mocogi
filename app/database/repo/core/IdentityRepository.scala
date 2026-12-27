@@ -8,6 +8,7 @@ import javax.inject.Singleton
 import scala.concurrent.duration.*
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.util.control.NonFatal
 
 import auth.CampusId
 import database.table.core.*
@@ -20,6 +21,7 @@ import org.apache.pekko.pattern.ask
 import org.apache.pekko.util.Timeout
 import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
+import play.api.Logging
 import service.image.PeopleImageUpdateActor.Remove
 import service.image.PeopleImageUpdateActor.Update
 import slick.jdbc.JdbcProfile
@@ -30,7 +32,8 @@ class IdentityRepository @Inject() (
     @Named("PeopleImageUpdateActor") imageUpdater: Provider[ActorRef],
     implicit val ctx: ExecutionContext
 ) extends HasDatabaseConfigProvider[JdbcProfile]
-    with CrudRepository[Identity] {
+    with CrudRepository[Identity]
+    with Logging {
   import profile.api.*
 
   protected val tableQuery      = TableQuery[IdentityTable]
@@ -64,12 +67,16 @@ class IdentityRepository @Inject() (
     } yield updated
   }
 
+  /** Updates the image of a saved person. A failure is only logged, since the person is already committed. */
   private def updateImage(identity: Identity): Future[Unit] =
     identity match {
       case p: Person =>
         val message   = p.websiteUrl.fold(Remove(p.id))(Update(p.id, _))
         given Timeout = Timeout(10.seconds)
-        (imageUpdater.get() ? message).map(_ => ())
+        (imageUpdater.get() ? message).map(_ => ()).recover {
+          case NonFatal(e) =>
+            logger.warn(s"saved ${p.id} without updating the image: ${e.getMessage}")
+        }
       case _ => Future.unit
     }
 
@@ -103,12 +110,10 @@ class IdentityRepository @Inject() (
         .result
     )
 
-  def replaceImages(entries: Seq[PeopleImage]): Future[Option[Int]] =
+  /** Replaces the images of all people except those in `keep`, who must not be part of `entries`. */
+  def replaceImages(entries: Seq[PeopleImage], keep: Seq[String]): Future[Option[Int]] =
     db.run(
-      for {
-        _           <- peopleImagesQuery.delete
-        updateCount <- peopleImagesQuery ++= entries
-      } yield updateCount
+      (peopleImagesQuery.filterNot(_.person.inSet(keep)).delete >> (peopleImagesQuery ++= entries)).transactionally
     )
 
   def replaceImage(
