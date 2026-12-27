@@ -10,18 +10,15 @@ import scala.concurrent.Future
 
 import database.repo.core.StudyProgramPersonRepository
 import database.repo.ModuleReviewRepository.PendingModuleReview
-import database.table.core.DegreeTable
 import database.table.core.IdentityTable
-import database.table.core.StudyProgramDbEntry
-import database.table.core.StudyProgramPersonDbEntry
 import database.table.core.StudyProgramPersonTable
 import database.table.core.StudyProgramTable
 import database.table.ModuleDraftTable
 import database.table.ModuleReviewTable
 import models.*
-import models.core.Degree
 import models.core.IDLabel
 import models.core.Identity
+import models.ModuleReviewStatus.Rejected
 import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
 import slick.jdbc.JdbcProfile
@@ -43,15 +40,7 @@ final class ModuleReviewRepository @Inject() (
   def delete(moduleId: UUID): Future[Int] = db.run(tableQuery.filter(_.moduleDraft === moduleId).delete)
 
   def moduleId(ids: List[UUID]): Future[UUID] =
-    db.run(tableQuery.filter(_.id.inSet(ids)).result).flatMap { reviews =>
-      if reviews.isEmpty then Future.failed(new Exception(s"expected one module for review ids ($ids)"))
-      else {
-        val moduleId     = reviews.head.moduleDraft
-        val isSameModule = reviews.forall(_.moduleDraft == moduleId)
-        if isSameModule then Future.successful(moduleId)
-        else Future.failed(new Exception(s"review ids ($ids) must belong to one module ($moduleId), but was: $reviews"))
-      }
-    }
+    db.run(tableQuery.filter(_.id.inSet(ids)).map(_.moduleDraft).distinct.result.single)
 
   def getStatusByModule(moduleId: UUID): Future[Seq[ModuleReviewStatus]] =
     db.run(tableQuery.filter(_.moduleDraft === moduleId).map(_.status).result)
@@ -91,78 +80,56 @@ final class ModuleReviewRepository @Inject() (
     )
 
   def getAllPending(): Future[Seq[PendingModuleReview]] = {
-    import database.table.{ moduleReviewStatusColumnType, universityRoleColumnType }
+    val directed = for {
+      review     <- tableQuery
+      assignment <- TableQuery[StudyProgramPersonTable]
+      if assignment.studyProgram === review.studyProgram && assignment.role === review.role
+      director <- assignment.personFk if director.isPerson && director.isActive
+    } yield (review, director)
 
-    val base = tableQuery
-      .filterNot(_.isApproved)
-      .join(TableQuery[StudyProgramTable])
-      .on(_.studyProgram === _.id)
-      .join(TableQuery[DegreeTable])
-      .on(_._2.degree === _.id)
-      .map { case ((r, sp), d) => (r, sp.deLabel, d.deLabel) }
-
-    val moduleDraftQuery =
-      for
-        d <- TableQuery[ModuleDraftTable]
-        a <- d.authorFk if a.isPerson
-      yield (d.module, d.moduleTitle, d.moduleAbbrev, a.id, a.firstname, a.lastname, a.campusId)
-
-    val studyProgramDirQuery =
-      for
-        q <- TableQuery[StudyProgramPersonTable]
-        d <- q.personFk if d.isPerson && d.isActive
-      yield (q.studyProgram, q.role, d.id, d.firstname, d.lastname, d.campusId)
-
-    val query = base
-      .join(moduleDraftQuery)
-      .on(_._1.moduleDraft === _._1)
-      .join(studyProgramDirQuery)
-      .on((a, b) => a._1._1.studyProgram === b._1 && a._1._1.role === b._2)
-      .map { case (((r, sp, d), md), dir) => ((r.id, r.role, sp, d, r.status), md, dir) }
-      .result
-      .map(
-        _.groupBy(_._2._1)
-          .filterNot(_._2.exists(_._1._5.isRejected))
-          .values
-          .flatMap(_.map {
-            case (r, md, dir) =>
-              PendingModuleReview(
-                r._1,
-                r._2,
-                r._3,
-                r._4,
-                ModuleCore(md._1, md._2, md._3),
-                PersonCore(md._4, md._5, md._6, md._7),
-                PersonCore(dir._3, dir._4, dir._5, dir._6)
-              )
-          })
-          .toSeq
-      )
-
-    db.run(query)
+    /** Only rejections with an active director suppress reminders for the other reviews of a draft. */
+    val rejected = directed.filter(_._1.status === (Rejected: ModuleReviewStatus))
+    val query    = for {
+      (review, director) <- directed
+      if review.isPending && !rejected.filter(_._1.moduleDraft === review.moduleDraft).exists
+      program <- TableQuery[StudyProgramTable] if program.id === review.studyProgram
+      degree  <- program.degreeFk
+      draft   <- TableQuery[ModuleDraftTable] if draft.module === review.moduleDraft
+      author  <- draft.authorFk if author.isPerson
+    } yield (
+      program.deLabel,
+      degree.deLabel,
+      (draft.module, draft.moduleTitle, draft.moduleAbbrev),
+      (author.id, author.firstname, author.lastname, author.campusId),
+      (director.id, director.firstname, director.lastname, director.campusId)
+    )
+    db.run(query.result)
+      .map(_.map { (program, degree, module, author, director) =>
+        PendingModuleReview(
+          program,
+          degree,
+          ModuleCore.apply.tupled(module),
+          PersonCore.apply.tupled(author),
+          PersonCore.apply.tupled(director)
+        )
+      })
   }
 
-  private def getAllReviews0(
-      spp: Query[
-        (StudyProgramPersonTable, StudyProgramTable, DegreeTable),
-        (StudyProgramPersonDbEntry, StudyProgramDbEntry, Degree),
-        Seq
-      ]
-  ) = {
+  private def getAllReviews0(person: Option[String]) = {
+    val spp      = studyProgramPersonRepository.directorsQuery(person)
+    val eligible = tableQuery
+      .join(spp)
+      .on((r, s) => r.studyProgram === s._1.studyProgram && r.role === s._1.role)
+      .map(_._1.moduleDraft)
     val query = tableQuery
+      .filter(_.moduleDraft.in(eligible))
       .joinLeft(spp)
       .on((r, spp) => r.studyProgram === spp._1.studyProgram && r.role === spp._1.role)
-      .join(
-        tableQuery
-          .join(spp)
-          .on((r, spp) => r.studyProgram === spp._1.studyProgram && r.role === spp._1.role)
-      )
-      .on(_._1.moduleDraft === _._1.moduleDraft)
       .join(TableQuery[ModuleDraftTable])
-      .on(_._1._1.moduleDraft === _.module)
+      .on(_._1.moduleDraft === _.module)
       .flatMap(a => a._2.authorFk.filter(_.isPerson).map(a -> _))
       .map {
-        case ((((r, spp), _), d), p) =>
+        case (((r, spp), d), p) =>
           (
             d.module,
             d.moduleTitle,
@@ -180,56 +147,43 @@ final class ModuleReviewRepository @Inject() (
     db.run(query.result)
   }
 
-  /**
-   * Retrieves all module reviews
-   */
-  def getAllReviews() = {
-    val spp = studyProgramPersonRepository.directorsQuery()
-    getAllReviews0(spp)
-  }
+  def getAllReviews() = getAllReviews0(None)
 
-  /**
-   * Retrieves all module reviews for which the user is eligible
-   */
-  def getAllReviewsForUser(person: String) = {
-    val spp = studyProgramPersonRepository.directorsQuery(person)
-    getAllReviews0(spp)
-  }
+  def getAllReviewsForUser(person: String) = getAllReviews0(Some(person))
 
   /** Whether the person is responsible for all reviews, and none of them has a decision other than `status`. */
   def canDecide(reviewIds: List[UUID], person: String, status: ModuleReviewStatus): Future[Boolean] =
-    if reviewIds.isEmpty then Future.successful(true)
-    else {
-      val spp   = studyProgramPersonRepository.directorsQuery(person).map(_._1)
-      val query = tableQuery
-        .join(spp)
-        .on((r, spp) =>
-          r.studyProgram === spp.studyProgram && r.role === spp.role && r.id.inSet(reviewIds) &&
-            (r.isPending || r.status === status)
-        )
-        .map(_._1.id)
-        .distinct
+    db.run(
+      tableQuery
+        .filter(r => r.id.inSet(reviewIds) && (r.isPending || r.status === status) && isDirector(r, person))
         .size
-      db.run(query.result).map(_ == reviewIds.size)
-    }
+        .result
+        .map(_ == reviewIds.size)
+    )
 
-  def canApproveModule(moduleId: UUID, person: String): Future[Boolean] = {
-    val spp   = studyProgramPersonRepository.directorsQuery(person).map(_._1)
-    val query = tableQuery
-      .join(spp)
-      .on((r, spp) => r.studyProgram === spp.studyProgram && r.role === spp.role && r.moduleDraft === moduleId)
+  def canApproveModule(moduleId: UUID, person: String): Future[Boolean] =
+    db.run(tableQuery.filter(r => r.moduleDraft === moduleId && isDirector(r, person)).exists.result)
+
+  /** Whether the person holds the role of the review in its study program. */
+  private def isDirector(review: ModuleReviewTable, person: String): Rep[Boolean] =
+    TableQuery[StudyProgramPersonTable]
+      .filter(p => p.person === person && p.studyProgram === review.studyProgram && p.role === review.role)
       .exists
-    db.run(query.result)
-  }
 
-  def createMany(inputs: Seq[ModuleReview.DB]): Future[Seq[ModuleReview.DB]] =
-    db.run(DBIO.sequence(inputs.map(input => tableQuery.returning(tableQuery) += input)))
+  def replace(module: UUID, reviews: Seq[ModuleReview.DB]): Future[Unit] =
+    db.run(
+      DBIO
+        .seq(
+          TableQuery[ModuleDraftTable].filter(_.module === module).map(_.module).forUpdate.result,
+          tableQuery.filter(_.moduleDraft === module).delete,
+          tableQuery ++= reviews
+        )
+        .transactionally
+    )
 }
 
 object ModuleReviewRepository {
   case class PendingModuleReview(
-      reviewId: UUID,
-      reviewRole: UniversityRole,
       reviewStudyProgramLabel: String,
       reviewDegreeLabel: String,
       module: ModuleCore,

@@ -8,7 +8,6 @@ import scala.concurrent.Future
 import com.google.inject.Inject
 import database.table.core.*
 import database.view.StudyProgramViewRepository
-import models.core.Degree
 import models.StudyProgramPrivileges
 import models.StudyProgramView
 import models.UniversityRole
@@ -28,31 +27,13 @@ final class StudyProgramPersonRepository @Inject() (
 
   private def studyProgramViewTable = studyProgramViewRepo.tableQuery
 
-  def directorsQuery(person: String): Query[
-    (StudyProgramPersonTable, StudyProgramTable, DegreeTable),
-    (StudyProgramPersonDbEntry, StudyProgramDbEntry, Degree),
-    Seq
-  ] =
+  def directorsQuery(person: Option[String]) =
     for {
-      q  <- studyProgramPersonTable.filter(_.person === person)
+      q  <- studyProgramPersonTable.filterOpt(person)(_.person === _)
       sp <- q.studyProgramFk
       g  <- sp.degreeFk
     } yield (q, sp, g)
 
-  def directorsQuery(): Query[
-    (StudyProgramPersonTable, StudyProgramTable, DegreeTable),
-    (StudyProgramPersonDbEntry, StudyProgramDbEntry, Degree),
-    Seq
-  ] =
-    for {
-      q  <- studyProgramPersonTable
-      sp <- q.studyProgramFk
-      g  <- sp.degreeFk
-    } yield (q, sp, g)
-
-  /**
-   * Retrieves all study programs that do not have a specialization
-   */
   def getAllStudyProgramsWithoutSpecialization(): Future[Seq[StudyProgramView]] =
     db.run(studyProgramViewTable.filter(_.specializationId.isEmpty).result)
 
