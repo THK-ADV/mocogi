@@ -1,6 +1,7 @@
 import scala.collection.Seq
 
 import git.Branch
+import logging.warnC
 import logging.CorrelationId
 import play.api.libs.json.JsPath
 import play.api.libs.json.JsResult
@@ -11,21 +12,11 @@ import play.api.Logger
 package object webhook {
   case class HandleEvent(json: JsValue, correlationId: CorrelationId)
 
-  def mkString[A](xs: Seq[A]): String = xs.mkString("\n\t- ", "\n\t- ", "")
-
   def parseBranch(json: JsValue): JsResult[Branch] =
-    json
-      .\("ref")
-      .validate[String]
-      .map(_.split("/").last)
-      .map(Branch.apply)
+    json.\("ref").validate[String].map(ref => Branch(ref.stripPrefix("refs/heads/")))
 
-  def logUnhandedEvent(
-      logger: Logger,
-      errors: Seq[(JsPath, Seq[JsonValidationError])]
-  ): Unit = {
-    logger.info(
-      s"unable to handle event. errors: ${mkString(errors.map(_._2.mkString(", ")).toSeq)}"
-    )
-  }
+  def logInvalidPayload(logger: Logger, event: String, errors: Seq[(JsPath, Seq[JsonValidationError])])(
+      using CorrelationId
+  ): Unit =
+    logger.warnC(s"$event skipped reason=invalid_event_payload errors=${errors.flatMap(_._2).mkString(", ")}")
 }

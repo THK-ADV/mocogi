@@ -12,13 +12,14 @@ import models.ModuleProtocol
 import ops.toFuture
 import parsing.RawModuleParser
 import play.api.libs.ws.WSClient
+import play.mvc.Http.Status
 
 @Singleton
 final class GitFileService @Inject() (
-    private val ws: WSClient,
+    protected val ws: WSClient,
     protected val apiConfig: GitApiConfig,
     private implicit val repositoryConfig: GitRepositoryConfig,
-    implicit val ctx: ExecutionContext
+    protected implicit val ctx: ExecutionContext
 ) extends GitService {
 
   /**
@@ -47,37 +48,17 @@ final class GitFileService @Inject() (
    * Downloads the content of a file from a Git repository using a branch or commit ID.
    */
   def download(path: GitFilePath, ref: Branch | CommitId): Future[Option[(GitFileContent, Option[CommitId])]] =
-    ws
-      .url(fileUrlRaw(path, ref))
-      .addHttpHeaders(tokenHeader())
-      .get()
-      .flatMap { r =>
-        r.status match {
-          case 200 =>
-            Future.successful(
-              Some(GitFileContent(r.bodyAsBytes.utf8String), r.header("X-Gitlab-Last-Commit-Id").map(CommitId.apply))
-            )
-          case 404 =>
-            Future.successful(None)
-          case _ => Future.failed(parseErrorMessage(r))
-        }
-      }
+    request(fileUrlRaw(path, ref)).get().expect(Status.OK, Status.NOT_FOUND).map { r =>
+      Option.when(r.status == Status.OK)(
+        GitFileContent(r.bodyAsBytes.utf8String) -> r.header("X-Gitlab-Last-Commit-Id").map(CommitId.apply)
+      )
+    }
 
   /**
    * Checks if a file exists in a specific Git repository branch.
    */
   def fileExists(path: GitFilePath, branch: Branch): Future[Boolean] =
-    ws
-      .url(fileUrlRaw(path, branch))
-      .addHttpHeaders(tokenHeader())
-      .head()
-      .flatMap { r =>
-        r.status match {
-          case 200 => Future.successful(true)
-          case 404 => Future.successful(false)
-          case _   => Future.failed(parseErrorMessage(r))
-        }
-      }
+    request(fileUrlRaw(path, branch)).head().expect(Status.OK, Status.NOT_FOUND).map(_.status == Status.OK)
 
   private def fileUrlRaw(path: GitFilePath, ref: Branch | CommitId) = {
     val refValue = ref match {

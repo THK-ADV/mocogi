@@ -2,7 +2,6 @@ package webhook
 
 import java.time.LocalDateTime
 import javax.inject.Inject
-import javax.inject.Named
 
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
@@ -12,38 +11,29 @@ import scala.util.Success
 import git.*
 import git.api.GitCommitService
 import git.api.GitFileService
-import git.publisher.ModulePublisher
 import logging.errorC
 import logging.infoC
-import logging.warnC
 import logging.CorrelationId
 import org.apache.pekko.actor.Actor
-import org.apache.pekko.actor.ActorRef
 import play.api.libs.json.*
 import play.api.Logging
+import service.ModuleImportService
 
 final class MainPushEventHandler @Inject() (
     downloadService: GitFileService,
     commitService: GitCommitService,
-    @Named("ModulePublisher") modulePublisher: ActorRef,
+    importService: ModuleImportService,
     private implicit val repositoryConfig: GitRepositoryConfig,
     implicit val ctx: ExecutionContext
 ) extends Actor
     with Logging {
 
-  private def invalidCommitId = "0000000000000000000000000000000000000000"
+  private val invalidCommitId = "0" * 40
 
   private def parseCommit(json: JsValue, key: String): JsResult[CommitId] =
-    json
-      .\(key)
+    (json \ key)
       .validate[String]
-      .filter(
-        JsError(
-          s"expected a real commit id for key '$key', but was: '$invalidCommitId'"
-        )
-      )(
-        _ != invalidCommitId
-      )
+      .filter(JsError(s"expected a real commit id for key '$key', but was: '$invalidCommitId'"))(_ != invalidCommitId)
       .map(CommitId.apply)
 
   /** Module files added or modified by the last commit of the push. */
@@ -72,7 +62,7 @@ final class MainPushEventHandler @Inject() (
       branch: Branch,
       moduleFiles: List[ModuleFile]
   ): Future[List[(ModuleFile, GitFileContent)]] =
-    Future.sequence(moduleFiles.map { file =>
+    Future.traverse(moduleFiles) { file =>
       val downloaded = for {
         content      <- downloadService.downloadFileContent(file.path, branch)
         lastModified <- commitService.getCommitDate(file.path, repositoryConfig.previewBranch)
@@ -81,33 +71,25 @@ final class MainPushEventHandler @Inject() (
         case (Some(content), Some(lastModified)) => (file.copy(lastModified = lastModified), content)
         case (Some(content), None)               => (file, content)
       }
-    })
+    }
 
   override def receive: Receive = {
     case HandleEvent(json, incomingCorrelationId) =>
       given CorrelationId = incomingCorrelationId
       parse(json) match {
+        case JsSuccess((branch, _), _) if branch != repositoryConfig.mainBranch =>
+          logger.infoC(s"main push skipped branch=${branch.value} reason=not_main_branch")
+        case JsSuccess((branch, Nil), _) =>
+          logger.infoC(s"main push skipped branch=${branch.value} reason=empty_changes")
         case JsSuccess((branch, moduleFiles), _) =>
-          if (branch != repositoryConfig.mainBranch) {
-            logger.infoC(s"main push skipped branch=${branch.value} reason=not_main_branch")
-          } else {
-            if (moduleFiles.isEmpty) {
-              logger.infoC(s"main push skipped branch=${branch.value} reason=empty_changes")
-            } else {
-              downloadGitFiles(branch, moduleFiles).onComplete {
-                case Success(moduleFiles) =>
-                  modulePublisher ! ModulePublisher.NotifySubscribers(moduleFiles, incomingCorrelationId)
-                  logger.infoC(
-                    s"main push ok branch=${branch.value} moduleFiles=${moduleFiles.size}"
-                  )
-                case Failure(e) =>
-                  logger.errorC(s"main push failed branch=${branch.value}", e)
-              }
-            }
+          downloadGitFiles(branch, moduleFiles).flatMap(importService.importModules).onComplete {
+            case Success(_) =>
+              logger.infoC(s"main push ok branch=${branch.value} moduleFiles=${moduleFiles.size}")
+            case Failure(e) =>
+              logger.errorC(s"main push failed branch=${branch.value}", e)
           }
         case JsError(errors) =>
-          logger.warnC("main push skipped reason=invalid_event_payload")
-          logUnhandedEvent(logger, errors)
+          logInvalidPayload(logger, "main push", errors)
       }
   }
 }

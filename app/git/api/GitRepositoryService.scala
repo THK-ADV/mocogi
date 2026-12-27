@@ -11,16 +11,15 @@ import git.CommitId
 import git.CompareDiff
 import git.GitFilePath
 import git.GitRepositoryConfig
-import play.api.libs.json.JsValue
 import play.api.libs.ws.WSClient
 import play.mvc.Http.Status
 
 @Singleton
 final class GitRepositoryService @Inject() (
-    private val ws: WSClient,
+    protected val ws: WSClient,
     protected val apiConfig: GitApiConfig,
     private val repositoryConfig: GitRepositoryConfig,
-    private implicit val ctx: ExecutionContext
+    protected implicit val ctx: ExecutionContext
 ) extends GitService {
 
   /**
@@ -38,39 +37,19 @@ final class GitRepositoryService @Inject() (
    * module only on demand.
    */
   def compare(from: CommitId, to: CommitId): Future[List[CompareDiff]] =
-    ws.url(s"${repositoryUrl()}/compare")
-      .withHttpHeaders(tokenHeader())
+    request(s"${repositoryUrl()}/compare")
       .withQueryStringParameters("from" -> from.value, "to" -> to.value, "straight" -> "true")
       .get()
-      .flatMap { r =>
-        if r.status != Status.OK then Future.failed(parseErrorMessage(r))
-        else if (r.json \ "compare_timeout").asOpt[Boolean].contains(true) then
-          Future.failed(IncompleteComparisonException())
-        else Future.successful((r.json \ "diffs").as[List[CompareDiff]])
+      .expect(Status.OK)
+      .map { r =>
+        val json = r.json
+        if (json \ "compare_timeout").asOpt[Boolean].contains(true) then throw IncompleteComparisonException()
+        (json \ "diffs").as[List[CompareDiff]]
       }
 
   def listModuleFiles(branch: Branch): Future[List[GitFilePath]] =
-    listFileNames(treeUrl(repositoryConfig.modulesPath, branch))
-
-  private def listFileNames(url: String): Future[List[GitFilePath]] =
-    ws
-      .url(url)
-      .withHttpHeaders(tokenHeader())
-      .get()
-      .flatMap { r =>
-        if r.status != Status.OK then Future.failed(parseErrorMessage(r))
-        else
-          val files = parseFiles(r.json)
-          parseNextPaginationUrl(r) match
-            case Some(nextUrl) => listFileNames(nextUrl).map(files ::: _)
-            case None          => Future.successful(files)
-      }
-
-  private def parseFiles(js: JsValue): List[GitFilePath] =
-    js.\\("path")
-      .map(s => GitFilePath(s.validate[String].getOrElse(s.toString())))
-      .toList
-
-  private def treeUrl(path: String, branch: Branch) =
-    s"${repositoryUrl()}/tree?path=$path&per_page=100&ref=${branch.value}"
+    getPages(
+      request(s"${repositoryUrl()}/tree")
+        .withQueryStringParameters("path" -> repositoryConfig.modulesPath, "ref" -> branch.value, "per_page" -> "100")
+    )(json => (json \\ "path").map(p => GitFilePath(p.asOpt[String].getOrElse(p.toString)))).map(_.flatten)
 }

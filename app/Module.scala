@@ -7,8 +7,6 @@ import com.google.inject.AbstractModule
 import com.google.inject.TypeLiteral
 import git.api.GitApiConfig
 import git.api.GitCommitConfig
-import git.publisher.ModulePublisher
-import git.subscriber.ModuleDatabaseActor
 import git.GitRepositoryConfig
 import git.GitReviewConfig
 import git.GitWebConfig
@@ -52,8 +50,6 @@ class Module(@unused environment: Environment, configuration: Configuration)
     bindActor[PreviewPushEventHandler]("PreviewPushEventHandler")
     bindActor[MainPushEventHandler]("MainPushEventHandler")
     bindActor[PeopleImageUpdateActor]("PeopleImageUpdateActor")
-    bindActor[ModulePublisher]("ModulePublisher")
-    bindActor[ModuleDatabaseActor]("ModuleDatabaseActor")
     bindActor[MergeEventHandler]("MergeEventHandler")
   }
 

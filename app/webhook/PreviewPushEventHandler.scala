@@ -5,7 +5,6 @@ import javax.inject.Inject
 import cli.GitCLI
 import logging.errorC
 import logging.infoC
-import logging.warnC
 import logging.CorrelationId
 import org.apache.pekko.actor.Actor
 import play.api.libs.json.JsError
@@ -27,8 +26,7 @@ final class PreviewPushEventHandler @Inject() (cli: GitCLI) extends Actor with L
         case JsSuccess(branch, _) =>
           logger.infoC(s"preview push skipped branch=${branch.value} reason=not_preview_branch")
         case JsError(errors) =>
-          logger.warnC("preview push skipped reason=invalid_event_payload")
-          logUnhandedEvent(logger, errors)
+          logInvalidPayload(logger, "preview push", errors)
       }
   }
 }
