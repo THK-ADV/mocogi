@@ -14,7 +14,7 @@ final class ScheduleEntriesSpec extends DatabaseSnapshotSuite {
                 '[]'::jsonb
               )
             FROM
-              jsonb_array_elements(schedule.get_schedule_entries(ARRAY['db711fad-39b5-4b72-8d4d-8d0c992f8e3f'::uuid,'20a2523d-f8c0-4893-b5f8-a72c603e9c0e'::uuid,'6ff26c44-41d9-49b7-bd68-7187b516e369'::uuid,'29e5d08a-0f29-49d9-8607-9edaf14346de'::uuid,'fd491392-bcd4-48cd-a2cd-7b4e5fb6e64c'::uuid], FALSE)::jsonb) AS entries(entry)
+              jsonb_array_elements(schedule.get_schedule_entries_by_id(ARRAY['db711fad-39b5-4b72-8d4d-8d0c992f8e3f'::uuid,'20a2523d-f8c0-4893-b5f8-a72c603e9c0e'::uuid,'6ff26c44-41d9-49b7-bd68-7187b516e369'::uuid,'29e5d08a-0f29-49d9-8607-9edaf14346de'::uuid,'fd491392-bcd4-48cd-a2cd-7b4e5fb6e64c'::uuid], FALSE)::jsonb) AS entries(entry)
           ))::text"""
         .as[String]
         .head
