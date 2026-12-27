@@ -18,7 +18,6 @@ import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
 import play.api.libs.json.JsValue
 import service.pipeline.Print
-import slick.dbio.DBIOAction
 import slick.jdbc.JdbcProfile
 
 @Singleton
@@ -127,21 +126,7 @@ final class ModuleDraftRepository @Inject() (
     )
 
   def getByModule(moduleId: UUID): Future[ModuleDraft] =
-    db.run(
-      tableQuery
-        .filter(_.module === moduleId)
-        .take(1)
-        .result
-        .flatMap(
-          _.headOption
-            .map(DBIO.successful)
-            .getOrElse(
-              DBIOAction.failed(
-                new Exception(s"module draft for module $moduleId not found")
-              )
-            )
-        )
-    )
+    db.run(tableQuery.filter(_.module === moduleId).result.single)
 
-  def getByModuleOpt(moduleId: UUID) = db.run(tableQuery.filter(_.module === moduleId).result.map(_.headOption))
+  def getByModuleOpt(moduleId: UUID) = db.run(tableQuery.filter(_.module === moduleId).result.headOption)
 }

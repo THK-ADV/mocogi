@@ -15,8 +15,8 @@ import models.*
 import models.core.Identity
 import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
-import slick.jdbc.GetResult
 import slick.jdbc.JdbcProfile
+import slick.jdbc.RowsPerStatement
 
 @Singleton
 final class ModuleUpdatePermissionRepository @Inject() (
@@ -30,44 +30,28 @@ final class ModuleUpdatePermissionRepository @Inject() (
 
   private val tableQuery = TableQuery[ModuleUpdatePermissionTable]
 
-  def createMany(
-      inputs: Seq[(UUID, CampusId, ModuleUpdatePermissionType)]
-  ): Future[Seq[(UUID, CampusId, ModuleUpdatePermissionType)]] =
-    db.run(DBIO.sequence(inputs.map(input => tableQuery.returning(tableQuery) += input)))
-
-  def delete(
-      module: UUID,
-      campusIds: List[CampusId],
-      kind: ModuleUpdatePermissionType
-  ): Future[Int] =
-    db.run(
-      tableQuery
-        .filter(a => a.module === module && a.campusId.inSet(campusIds) && a.kind === kind)
-        .delete
+  /**
+   * Replaces one kind of permission per module. A campus ID in the new set switches to the requested kind
+   * because the primary key is (module, campus ID).
+   */
+  def replace(modules: Seq[(UUID, Seq[CampusId])], kind: ModuleUpdatePermissionType): Future[Unit] = {
+    val ids    = modules.map(_._1)
+    val rows   = modules.flatMap((module, people) => people.distinct.map((module, _, kind)))
+    val action = DBIO.seq(
+      lockModuleBatch("module-permission", ids),
+      tableQuery.filter(p => p.module.inSetBind(ids) && p.kind === kind).delete,
+      tableQuery.insertOrUpdateAll(rows, RowsPerStatement.One)
     )
-
-  def delete(
-      module: UUID,
-      campusIds: Seq[CampusId]
-  ): Future[Int] =
-    db.run(
-      tableQuery
-        .filter(a => a.module === module && a.campusId.inSet(campusIds))
-        .delete
-    )
-
-  def deleteInherited(module: UUID) = db.run(tableQuery.filter(a => a.module === module && a.isInherited).delete)
-
-  def deleteGranted(module: UUID) = db.run(tableQuery.filter(a => a.module === module && a.isGranted).delete)
+    db.run(action.transactionally)
+  }
 
   def allPeopleWithPermissionForModule(module: UUID): Future[Seq[(Identity.Person, ModuleUpdatePermissionType)]] =
     db.run(
       tableQuery
         .filter(_.module === module)
         .join(TableQuery[IdentityTable].filter(_.isPerson))
-        .on(_.campusId.value.asColumnOf[String] === _.campusId)
+        .on(_.campusId.asColumnOf[String] === _.campusId)
         .map(a => (a._2, a._1.kind))
-        .distinctOn(_._1.id)
         .result
         .map(_.map { case (id, perm) => (Identity.toPersonUnsafe(id), perm) })
     )

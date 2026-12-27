@@ -34,7 +34,7 @@ class AssessmentMethodRepository @Inject() (
 
   def all(): Future[Seq[AssessmentMethod]] = retrieve(tableQuery)
 
-  def allRPO(): Future[Seq[AssessmentMethod]] = allBySource(AssessmentMethodSource.RPO)
+  def allRPO(): Future[Seq[AssessmentMethod]] = retrieve(tableQuery.filter(_.source === AssessmentMethodSource.RPO))
 
   private def retrieve(
       query: Query[AssessmentMethodTable, AssessmentMethodDefinition, Seq]
@@ -61,9 +61,7 @@ class AssessmentMethodRepository @Inject() (
    * methods from the examination regulations (RPO).
    */
   def allPermittedForModuleOrDefault(module: UUID): Future[Seq[String]] =
-    allPermittedForModule(module).flatMap { permitted =>
-      if permitted.isEmpty then allRPO().map(_.map(_.id)) else Future.successful(permitted)
-    }
+    allPermittedLabelsForModulesOrDefault(Seq(module)).map(_(module).map(_.id))
 
   /**
    * Returns each module's permitted assessment methods. Modules without an explicit subset fall back to the RPO labels.
@@ -108,19 +106,4 @@ class AssessmentMethodRepository @Inject() (
         } yield ()
     db.run(action)
   }
-
-  /**
-   * Returns the subset of assessment methods a module is permitted to use, as
-   * defined for that module on top of the global catalog.
-   */
-  private def allPermittedForModule(module: UUID): Future[Seq[String]] = {
-    val query = for {
-      q   <- permittedForModuleQuery if q.module === module
-      amQ <- tableQuery if q.permits(amQ.id)
-    } yield amQ.id
-    db.run(query.result)
-  }
-
-  private def allBySource(source: AssessmentMethodSource): Future[Seq[AssessmentMethod]] =
-    retrieve(tableQuery.filter(_.source === source))
 }

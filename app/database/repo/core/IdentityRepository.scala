@@ -73,22 +73,18 @@ class IdentityRepository @Inject() (
       case _ => Future.unit
     }
 
-  def getCampusIds(ids: List[String]): Future[Seq[CampusId]] =
+  def getCampusIds(ids: List[String]): Future[Seq[CampusId]] = campusIds(ids, peopleOnly = true)
+
+  def allByIds(ids: List[String]): Future[Seq[CampusId]] = campusIds(ids, peopleOnly = false)
+
+  private def campusIds(ids: List[String], peopleOnly: Boolean) =
     db.run(
       tableQuery
-        .filter(a => a.id.inSet(ids) && a.isPerson && a.campusId.isDefined)
+        .filter(a => a.id.inSet(ids) && a.campusId.isDefined)
+        .filterIf(peopleOnly)(_.isPerson)
         .map(_.campusId.get)
         .result
         .map(_.map(CampusId.apply))
-    )
-
-  def allByIds(ids: List[String]): Future[List[CampusId]] =
-    db.run(
-      tableQuery
-        .filter(a => a.campusId.isDefined && a.id.inSet(ids))
-        .map(_.campusId)
-        .result
-        .map(_.collect { case Some(id) => CampusId(id) }.toList)
     )
 
   def allPeople(): Future[Seq[Person]] =

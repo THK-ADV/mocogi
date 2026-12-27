@@ -4,7 +4,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
 import play.api.db.slick.DatabaseConfigProvider
@@ -13,8 +12,7 @@ import slick.jdbc.JdbcProfile
 
 @Singleton
 final class JSONRepository @Inject() (
-    val dbConfigProvider: DatabaseConfigProvider,
-    implicit val ctx: ExecutionContext
+    val dbConfigProvider: DatabaseConfigProvider
 ) extends HasDatabaseConfigProvider[JdbcProfile] {
   import profile.api.*
 

@@ -237,7 +237,6 @@ final class ModuleReviewService @Inject() (
     val affected = if po.mandatory.nonEmpty then po.mandatory.map(_.po) else po.optional.map(_.po)
     for {
       directors <- directorsRepository.all(affected.toSet, roles)
-      _         <- reviewRepo.delete(draft.module)
       reviews = directors.distinctBy(d => (d.role, d.studyProgramId)).map { d =>
         ModuleReview[String, String](
           UUID.randomUUID(),
@@ -250,7 +249,7 @@ final class ModuleReviewService @Inject() (
           None
         )
       }
-      _ <- reviewRepo.createMany(reviews)
+      _ <- reviewRepo.replace(draft.module, reviews)
     } yield directors.groupBy(d => (d.role, d.studyProgramId)).values.map(reviewer)
   }
 

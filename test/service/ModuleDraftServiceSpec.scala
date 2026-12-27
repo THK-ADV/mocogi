@@ -242,12 +242,12 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     val director = StudyProgramDirector("Anna", "Zorn", "B.Sc.", "Informatik", "inf", UniversityRole.PAV)
     when(f.directors.all(Set("mandatory"), Set(UniversityRole.PAV)))
       .thenReturn(Future.successful(Seq(director, director.copy(directorLastname = "Bach"))))
-    when(f.reviews.createMany(any())).thenAnswer(i => Future.successful(i.getArgument[Seq[ModuleReview.DB]](0)))
+    when(f.reviews.replace(any(), any())).thenReturn(Future.unit)
 
     await(f.reviewService.create(moduleId, person))
 
     val reviews = ArgumentCaptor.forClass(classOf[Seq[ModuleReview.DB]])
-    verify(f.reviews).createMany(reviews.capture())
+    verify(f.reviews).replace(any(), reviews.capture())
     reviews.getValue.map(r => (r.role, r.studyProgram)) shouldBe Seq(UniversityRole.PAV -> "inf")
     val description =
       "modified keys:\n\n- metadata.ects\n\nkeys to be reviewed:\n\n- metadata.ects\n\nreviewer:\n\n- PAV Informatik B.Sc. (Bach A., Zorn A.)"

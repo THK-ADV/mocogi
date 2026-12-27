@@ -40,11 +40,7 @@ final class SchedulePlanDraftRepository @Inject() (
 
   def all(semester: Option[String], activeOnly: Boolean): Future[Seq[PlanDraft]] =
     db.run(
-      planDrafts.filter { d =>
-        def semesterMatch: Rep[Boolean] = semester.map(s => d.semester === s).getOrElse(true)
-        def activeMatch: Rep[Boolean]   = if activeOnly then d.publishedAt.isEmpty else true
-        semesterMatch && activeMatch
-      }.result
+      planDrafts.filterOpt(semester)(_.semester === _).filterIf(activeOnly)(_.publishedAt.isEmpty).result
     )
 
   def get(id: UUID): Future[Option[(PlanDraft, Semester)]] =

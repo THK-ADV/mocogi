@@ -1,12 +1,20 @@
 package database
 
+import java.util.UUID
+
 import scala.concurrent.ExecutionContext
 
 import slick.dbio.DBIO
-import slick.jdbc.GetResult
 
 package object repo {
-  given GetResult[String] = _.nextString()
+
+  /** Serializes overlapping batches in module order, including modules that do not yet have a row to lock. */
+  private[repo] def lockModuleBatch(namespace: String, modules: Seq[UUID]) = {
+    import database.MyPostgresProfile.api.*
+    import database.MyPostgresProfile.MyAPI.setUUIDArray
+    sql"""select pg_advisory_xact_lock(hashtextextended($namespace || ':' || id::text, 0))
+          from unnest(${modules.toList}::uuid[]) as m(id) order by id""".as[String]
+  }
 
   extension [A](self: DBIO[Seq[A]]) {
     def single(using ExecutionContext): DBIO[A] =

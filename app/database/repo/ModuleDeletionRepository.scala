@@ -7,6 +7,7 @@ import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
+import database.table.schedule.ModuleTeachingUnitTable
 import database.table.CreatedModuleTable
 import database.table.ModuleCompanionTable
 import database.table.ModuleDraftTable
@@ -40,10 +41,13 @@ final class ModuleDeletionRepository @Inject() (
     val action           = TableQuery[ModuleRelationTable].filter(_.parent === module).map(_.child).result.flatMap { children =>
       moduleRepository.reconcilingExamsAndCourses(children)(
         DBIO.seq(
+          // Same lock order as ModuleReviewRepository.replace
+          moduleDraftQuery.map(_.module).forUpdate.result,
           moduleRepository.deleteRelations(module),
-          moduleRepository.deleteDependencies(module),
+          moduleRepository.deleteDependencies(Seq(module)),
           moduleRepository.tableQuery.filter(_.id === module).delete,
-          TableQuery[ModuleReviewTable].filter(_.moduleDraft.in(moduleDraftQuery.map(_.module))).delete,
+          TableQuery[ModuleReviewTable].filter(_.moduleDraft === module).delete,
+          TableQuery[ModuleTeachingUnitTable].filter(_.module === module).delete,
           moduleDraftQuery.delete,
           TableQuery[ModuleUpdatePermissionTable].filter(_.module === module).delete,
           TableQuery[ModulePermittedAssessmentMethodTable].filter(_.module === module).delete,
