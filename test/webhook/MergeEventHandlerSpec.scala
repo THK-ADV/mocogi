@@ -118,7 +118,7 @@ final class MergeEventHandlerSpec extends AnyFunSuite with Matchers with Mockito
       .thenReturn(Future.successful(Right(Nil)))
     when(mrs.comment(mr, successComment)).thenReturn(Future.unit)
     when(mrs.comment(mr, failureComment)).thenReturn(Future.unit)
-    when(mrs.get(mr)).thenReturn(Future.successful((200, ready)))
+    when(mrs.get(mr)).thenReturn(Future.successful(ready))
     when(mrs.merge(mr, Some(checkedSha))).thenReturn(Future.successful(MergeRequestStatus.Merged))
     when(mrs.merge(mr, None)).thenReturn(Future.successful(MergeRequestStatus.Merged))
     when(mrs.close(mr)).thenReturn(Future.successful(MergeRequestStatus.Closed))
@@ -159,7 +159,7 @@ final class MergeEventHandlerSpec extends AnyFunSuite with Matchers with Mockito
 
   test("SBB pins changes, downloads and merge to the checked SHA, including across a retry and a concurrent push") {
     val f = new Fixture
-    when(f.mrs.get(mr)).thenReturn(Future.successful((200, checking)), Future.successful((200, ready)))
+    when(f.mrs.get(mr)).thenReturn(Future.successful(checking), Future.successful(ready))
 
     f.actor ! event()
     verify(f.mrs).getChanges(mr, Some(checkedSha))
@@ -311,7 +311,7 @@ final class MergeEventHandlerSpec extends AnyFunSuite with Matchers with Mockito
 
   test("a persistently unmergeable SBB stops after ten status checks without merging or deleting") {
     val f = new Fixture
-    when(f.mrs.get(mr)).thenReturn(Future.successful((200, checking)))
+    when(f.mrs.get(mr)).thenReturn(Future.successful(checking))
 
     f.actor ! event()
     for _ <- 1 to 12 do clock.timePasses(1.hour)

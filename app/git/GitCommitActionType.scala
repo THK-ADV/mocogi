@@ -1,18 +1,10 @@
 package git
 
-sealed trait GitCommitActionType {
-  override def toString =
-    this match {
-      case GitCommitActionType.Create => "create"
-      case GitCommitActionType.Delete => "delete"
-      case GitCommitActionType.Update => "update"
-    }
-}
+/** `id` is the action name in the GitLab commits API. */
+enum GitCommitActionType(val id: String) {
+  case Create extends GitCommitActionType("create")
+  case Delete extends GitCommitActionType("delete")
+  case Update extends GitCommitActionType("update")
 
-object GitCommitActionType {
-  case object Create extends GitCommitActionType
-
-  case object Delete extends GitCommitActionType
-
-  case object Update extends GitCommitActionType
+  override def toString = id
 }

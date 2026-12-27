@@ -167,27 +167,29 @@ final class MergeEventHandler @Inject() (
         } yield logger.infoC(s"merge request ok mr=${mrId.value} module=${moduleId.getOrElse("-")}")
       }
 
-    // Check if the merge request is mergeable. If so, merge it. Otherwise, schedule a new attempt with logarithmic backoff
     case CheckMrStatus(correlationId, mrId, moduleId, attempt, sha) =>
       given CorrelationId = correlationId
       if (attempt < MergeRetryPolicy.maxAttempts) {
-        mergeRequestApiService.get(mrId).onComplete {
-          case Success((_, json)) =>
-            val detailedMergeStatus = json.\("detailed_merge_status").validate[String].get
-            val mergeStatus         = json.\("merge_status").validate[String].get
-            if (detailedMergeStatus == "mergeable" && mergeStatus == "can_be_merged") {
-              self ! MergeModule(correlationId, mrId, moduleId, sha)
-            } else {
-              val nextAttempt = attempt + 1
-              val delay       = MergeRetryPolicy.delayFor(nextAttempt)
-              logger.infoC(
-                s"merge not ready mr=${mrId.value} attempt=$attempt status=$mergeStatus/$detailedMergeStatus retryIn=$delay"
-              )
-              scheduleMerge(moduleId, nextAttempt, sha)(using correlationId, mrId)
-            }
-          case Failure(e) =>
-            logger.errorC(s"merge status check failed mr=${mrId.value} attempt=$attempt", e)
-        }
+        mergeRequestApiService
+          .get(mrId)
+          .map { json =>
+            ((json \ "detailed_merge_status").as[String], (json \ "merge_status").as[String])
+          }
+          .onComplete {
+            case Success((detailedMergeStatus, mergeStatus)) =>
+              if (detailedMergeStatus == "mergeable" && mergeStatus == "can_be_merged") {
+                self ! MergeModule(correlationId, mrId, moduleId, sha)
+              } else {
+                val nextAttempt = attempt + 1
+                val delay       = MergeRetryPolicy.delayFor(nextAttempt)
+                logger.infoC(
+                  s"merge not ready mr=${mrId.value} attempt=$attempt status=$mergeStatus/$detailedMergeStatus retryIn=$delay"
+                )
+                scheduleMerge(moduleId, nextAttempt, sha)(using correlationId, mrId)
+              }
+            case Failure(e) =>
+              logger.errorC(s"merge status check failed mr=${mrId.value} attempt=$attempt", e)
+          }
       } else {
         logger.warnC(
           s"merge status check skipped mr=${mrId.value} attempt=$attempt maxAttempts=${MergeRetryPolicy.maxAttempts} reason=max_attempts_reached"

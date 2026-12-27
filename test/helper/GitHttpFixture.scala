@@ -20,10 +20,11 @@ final class GitHttpFixture extends MockitoSugar {
   val config     = GitApiConfig("test-token", "https://git.example/api/v4", 42)
   val projectUrl = "https://git.example/api/v4/projects/42"
 
-  def respond(url: String, status: Int, json: JsValue): WSRequest = {
+  def respond(url: String, status: Int, json: JsValue, link: Option[String] = None): WSRequest = {
     val response = mock[WSResponse]
     when(response.status).thenReturn(status)
     when(response.json).thenReturn(json)
+    when(response.header("Link")).thenReturn(link)
     when(response.body).thenReturn(json.toString)
     request(url, response)
   }
