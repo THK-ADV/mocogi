@@ -3,9 +3,8 @@ package parsing.metadata
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
 import parsing.metadata.mocks.FakeMetadataParser
-import parsing.ParserSpecHelper
 
-final class MetadataCompositeParserSpec extends AnyWordSpec with ParserSpecHelper with EitherValues {
+final class MetadataCompositeParserSpec extends AnyWordSpec with EitherValues {
 
   val parser         = new MetadataCompositeParser(Set(new FakeMetadataParser()))
   val metadataParser =

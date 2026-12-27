@@ -7,17 +7,12 @@ import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
 import parsing.metadata.ModuleAssessmentMethodParser._
 import parsing.types.ModuleAssessmentMethodEntry
-import parsing.ParserSpecHelper
 
-class ModuleAssessmentMethodParserSpec
-    extends AnyWordSpec
-    with ParserSpecHelper
-    with EitherValues
-    with FakeAssessmentMethod {
+class ModuleAssessmentMethodParserSpec extends AnyWordSpec with EitherValues with FakeAssessmentMethod {
 
   "A Assessment Method Parser" should {
     "dont parse assessment methods if there are none" in {
-      val input         = "foo: bar";
+      val input         = "foo: bar"
       val (res1, rest1) = mandatoryParser.parse(input)
       assert(res1.value.isEmpty)
       assert(rest1 == "foo: bar")
@@ -49,14 +44,10 @@ class ModuleAssessmentMethodParserSpec
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse a single assessment method raw" in {
-      val input = """assessment_methods_mandatory:
-                    |  - method: assessment.written-exam""".stripMargin
-      val (res, rest) = mandatoryParserRaw.parse(input)
+      val (rawResult, rawRest) = mandatoryParserRaw.parse(input)
       assert(
-        res.value == List(
+        rawResult.value == List(
           ModuleAssessmentMethodEntryProtocol(
             "written-exam",
             None,
@@ -64,7 +55,7 @@ class ModuleAssessmentMethodParserSpec
           )
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
     "parse a single assessment method with percentage" in {
@@ -83,16 +74,10 @@ class ModuleAssessmentMethodParserSpec
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse a single assessment method with percentage raw" in {
-      val input =
-        """assessment_methods_mandatory:
-          |  - method: assessment.written-exam
-          |    percentage: 100""".stripMargin
-      val (res, rest) = mandatoryParserRaw.parse(input)
+      val (rawResult, rawRest) = mandatoryParserRaw.parse(input)
       assert(
-        res.value == List(
+        rawResult.value == List(
           ModuleAssessmentMethodEntryProtocol(
             "written-exam",
             Some(100.0),
@@ -100,7 +85,7 @@ class ModuleAssessmentMethodParserSpec
           )
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
     "parse a single assessment method with percentage and precondition" in {
@@ -121,18 +106,10 @@ class ModuleAssessmentMethodParserSpec
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse a single assessment method with percentage and precondition raw" in {
-      val input =
-        """assessment_methods_mandatory:
-          |  - method: assessment.written-exam
-          |    percentage: 100
-          |    precondition:
-          |      - assessment.practical""".stripMargin
-      val (res, rest) = mandatoryParserRaw.parse(input)
+      val (rawResult, rawRest) = mandatoryParserRaw.parse(input)
       assert(
-        res.value == List(
+        rawResult.value == List(
           ModuleAssessmentMethodEntryProtocol(
             "written-exam",
             Some(100.0),
@@ -140,7 +117,7 @@ class ModuleAssessmentMethodParserSpec
           )
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
     "parse a single assessment method with precondition but without percentage" in {
@@ -160,17 +137,10 @@ class ModuleAssessmentMethodParserSpec
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse a single assessment method with precondition but without percentage raw" in {
-      val input =
-        """assessment_methods_mandatory:
-          |  - method: assessment.written-exam
-          |    precondition:
-          |      - assessment.practical""".stripMargin
-      val (res, rest) = mandatoryParserRaw.parse(input)
+      val (rawResult, rawRest) = mandatoryParserRaw.parse(input)
       assert(
-        res.value == List(
+        rawResult.value == List(
           ModuleAssessmentMethodEntryProtocol(
             "written-exam",
             None,
@@ -178,7 +148,7 @@ class ModuleAssessmentMethodParserSpec
           )
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
     "parse multiple assessment methods with different combinations" in {
@@ -212,21 +182,10 @@ class ModuleAssessmentMethodParserSpec
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse multiple assessment methods with different combinations raw" in {
-      val input =
-        """assessment_methods_mandatory:
-          |  - method: assessment.written-exam
-          |    percentage: 70
-          |    precondition:
-          |      - assessment.practical
-          |  - method: assessment.project
-          |    percentage: 30
-          |  - method: assessment.oral-exams""".stripMargin
-      val (res, rest) = mandatoryParserRaw.parse(input)
+      val (rawResult, rawRest) = mandatoryParserRaw.parse(input)
       assert(
-        res.value == List(
+        rawResult.value == List(
           ModuleAssessmentMethodEntryProtocol(
             "written-exam",
             Some(70.0),
@@ -244,7 +203,7 @@ class ModuleAssessmentMethodParserSpec
           )
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
     "fail parsing a single assessment method if method key is missing" in {

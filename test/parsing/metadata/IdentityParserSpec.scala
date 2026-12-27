@@ -2,13 +2,10 @@ package parsing.metadata
 
 import cats.data.NonEmptyList
 import helper.FakeIdentities
-import models.core.Identity
-import models.EmploymentType.WMA
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
-import parsing.ParserSpecHelper
 
-class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherValues with FakeIdentities {
+class IdentityParserSpec extends AnyWordSpec with EitherValues with FakeIdentities {
 
   val parser = IdentityParser.parser
   val raw    = IdentityParser.raw
@@ -18,22 +15,7 @@ class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherVa
       "return a person if the input is simple" in {
         val input         = "person.ald\n"
         val (res1, rest1) = parser.parse(input)
-        assert(
-          res1.value == NonEmptyList.one(
-            Identity.Person(
-              "ald",
-              "Dobrynin",
-              "Alexander",
-              "M.Sc.",
-              List("f10"),
-              "ad",
-              Some("ald"),
-              isActive = true,
-              WMA,
-              None,
-            )
-          )
-        )
+        assert(res1.value == NonEmptyList.one(ald))
         assert(rest1.isEmpty)
       }
 
@@ -47,22 +29,7 @@ class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherVa
       "return a person and the remaining input if it's not a valid person" in {
         val input         = "person.ald\n abc"
         val (res3, rest3) = parser.parse(input)
-        assert(
-          res3.value == NonEmptyList.one(
-            Identity.Person(
-              "ald",
-              "Dobrynin",
-              "Alexander",
-              "M.Sc.",
-              List("f10"),
-              "ad",
-              Some("ald"),
-              isActive = true,
-              WMA,
-              None,
-            )
-          )
-        )
+        assert(res3.value == NonEmptyList.one(ald))
         assert(rest3 == " abc")
       }
 
@@ -85,34 +52,7 @@ class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherVa
             |-person.abe
             |""".stripMargin
         val (res1, rest1) = parser.parse(input)
-        assert(
-          res1.value == NonEmptyList.of(
-            Identity.Person(
-              "ald",
-              "Dobrynin",
-              "Alexander",
-              "M.Sc.",
-              List("f10"),
-              "ad",
-              Some("ald"),
-              isActive = true,
-              WMA,
-              None,
-            ),
-            Identity.Person(
-              "abe",
-              "Bertels",
-              "Anja",
-              "B.Sc.",
-              List("f10"),
-              "ab",
-              Some("abe"),
-              isActive = true,
-              WMA,
-              None,
-            )
-          )
-        )
+        assert(res1.value == NonEmptyList.of(ald, abe))
         assert(rest1.isEmpty)
       }
 
@@ -133,34 +73,7 @@ class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherVa
             |""".stripMargin
         val (res2, rest2) =
           parser.parse(input)
-        assert(
-          res2.value == NonEmptyList.of(
-            Identity.Person(
-              "ald",
-              "Dobrynin",
-              "Alexander",
-              "M.Sc.",
-              List("f10"),
-              "ad",
-              Some("ald"),
-              isActive = true,
-              WMA,
-              None,
-            ),
-            Identity.Person(
-              "abe",
-              "Bertels",
-              "Anja",
-              "B.Sc.",
-              List("f10"),
-              "ab",
-              Some("abe"),
-              isActive = true,
-              WMA,
-              None,
-            )
-          )
-        )
+        assert(res2.value == NonEmptyList.of(ald, abe))
         assert(rest2.isEmpty)
       }
 
@@ -171,34 +84,7 @@ class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherVa
             | abc""".stripMargin
         val (res3, rest3) =
           parser.parse(input)
-        assert(
-          res3.value == NonEmptyList.of(
-            Identity.Person(
-              "ald",
-              "Dobrynin",
-              "Alexander",
-              "M.Sc.",
-              List("f10"),
-              "ad",
-              Some("ald"),
-              isActive = true,
-              WMA,
-              None,
-            ),
-            Identity.Person(
-              "abe",
-              "Bertels",
-              "Anja",
-              "B.Sc.",
-              List("f10"),
-              "ab",
-              Some("abe"),
-              isActive = true,
-              WMA,
-              None,
-            )
-          )
-        )
+        assert(res3.value == NonEmptyList.of(ald, abe))
         assert(rest3 == " abc")
       }
 
@@ -211,34 +97,7 @@ class IdentityParserSpec extends AnyWordSpec with ParserSpecHelper with EitherVa
         val (res4, rest4) = parser.parse(
           input
         )
-        assert(
-          res4.value == NonEmptyList.of(
-            Identity.Person(
-              "ald",
-              "Dobrynin",
-              "Alexander",
-              "M.Sc.",
-              List("f10"),
-              "ad",
-              Some("ald"),
-              isActive = true,
-              WMA,
-              None,
-            ),
-            Identity.Person(
-              "abe",
-              "Bertels",
-              "Anja",
-              "B.Sc.",
-              List("f10"),
-              "ab",
-              Some("abe"),
-              isActive = true,
-              WMA,
-              None
-            )
-          )
-        )
+        assert(res4.value == NonEmptyList.of(ald, abe))
         assert(rest4 == " -  person.abc\n")
       }
     }

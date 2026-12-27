@@ -32,20 +32,15 @@ class ModuleWorkloadParserSpec extends AnyWordSpec with ParserSpecHelper with Ei
           |  exercise: 18
           |  project_supervision: 0
           |  project_work: 0""".stripMargin
-      val (res, rest) = parser.parse(input)
-      res match {
-        case Right(_) => fail()
-        case Left(e)  =>
-          assert(e.expected == "practical:")
-          assert(
-            e.found ==
-              """labwork: 18
-                |  exercise: 18
-                |  project_supervision: 0
-                |  project_work: 0""".stripMargin
-          )
-          assert(rest == input)
-      }
+      assertError(
+        parser,
+        input,
+        "practical:",
+        Some("""labwork: 18
+               |  exercise: 18
+               |  project_supervision: 0
+               |  project_work: 0""".stripMargin)
+      )
     }
   }
 }

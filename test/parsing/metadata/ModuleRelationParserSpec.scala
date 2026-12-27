@@ -7,9 +7,8 @@ import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
 import org.scalatest.OptionValues
 import parsing.metadata.ModuleRelationParser.parser
-import parsing.ParserSpecHelper
 
-class ModuleRelationParserSpec extends AnyWordSpec with ParserSpecHelper with EitherValues with OptionValues {
+class ModuleRelationParserSpec extends AnyWordSpec with EitherValues with OptionValues {
 
   "A Module Relation Parser" should {
     "parse a super module with its children" in {

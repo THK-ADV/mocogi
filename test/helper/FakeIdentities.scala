@@ -4,32 +4,36 @@ import models.core.Identity
 import models.EmploymentType.WMA
 
 trait FakeIdentities {
+  protected lazy val ald = Identity.Person(
+    "ald",
+    "Dobrynin",
+    "Alexander",
+    "M.Sc.",
+    List("f10"),
+    "ad",
+    Some("ald"),
+    isActive = true,
+    WMA,
+    None
+  )
+
+  protected lazy val abe = Identity.Person(
+    "abe",
+    "Bertels",
+    "Anja",
+    "B.Sc.",
+    List("f10"),
+    "ab",
+    Some("abe"),
+    isActive = true,
+    WMA,
+    None,
+  )
+
   implicit def fakeIdentities: Seq[Identity] =
     Seq(
-      Identity.Person(
-        "ald",
-        "Dobrynin",
-        "Alexander",
-        "M.Sc.",
-        List("f10"),
-        "ad",
-        Some("ald"),
-        isActive = true,
-        WMA,
-        None
-      ),
-      Identity.Person(
-        "abe",
-        "Bertels",
-        "Anja",
-        "B.Sc.",
-        List("f10"),
-        "ab",
-        Some("abe"),
-        isActive = true,
-        WMA,
-        None,
-      ),
+      ald,
+      abe,
       Identity.Person(
         "ddu",
         "Dubbert",

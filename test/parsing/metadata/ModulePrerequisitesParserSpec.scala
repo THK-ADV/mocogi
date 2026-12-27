@@ -2,16 +2,15 @@ package parsing.metadata
 
 import java.util.UUID
 
-import helper.FakePOs
 import models.ModulePrerequisiteEntryProtocol
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
 import parsing.metadata.ModulePrerequisitesParser.recommendedPrerequisitesParser
 import parsing.metadata.ModulePrerequisitesParser.recommendedPrerequisitesParserRaw
 import parsing.types.ParsedPrerequisiteEntry
-import parsing.ParserSpecHelper
+import parsing.types.ParsedPrerequisites
 
-class ModulePrerequisitesParserSpec extends AnyWordSpec with ParserSpecHelper with EitherValues with FakePOs {
+class ModulePrerequisitesParserSpec extends AnyWordSpec with EitherValues {
 
   "A Module Prerequisites Parser" should {
     "parse prerequisites" in {
@@ -31,25 +30,15 @@ class ModulePrerequisitesParserSpec extends AnyWordSpec with ParserSpecHelper wi
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse prerequisites raw" in {
-      val m1    = UUID.randomUUID
-      val m2    = UUID.randomUUID
-      val input =
-        s"""recommended_prerequisites:
-           |  text: benötigt werden kenntnisse in algebra und java und ein pc.
-           |  modules:
-           |    - module.$m1
-           |    - module.$m2""".stripMargin
-      val (res, rest) = recommendedPrerequisitesParserRaw.parse(input)
+      val (rawResult, rawRest) = recommendedPrerequisitesParserRaw.parse(input)
       assert(
-        res.value == ModulePrerequisiteEntryProtocol(
+        rawResult.value == ModulePrerequisiteEntryProtocol(
           "benötigt werden kenntnisse in algebra und java und ein pc.",
           List(m1, m2)
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
     "parse multiline prerequisite text without swallowing sibling keys" in {
@@ -78,7 +67,7 @@ class ModulePrerequisitesParserSpec extends AnyWordSpec with ParserSpecHelper wi
       assert(rest == "status: status.inactive")
     }
 
-    "parse prerequisites with not text" in {
+    "parse prerequisites without text" in {
       val m1    = UUID.randomUUID
       val m2    = UUID.randomUUID
       val input =
@@ -94,27 +83,18 @@ class ModulePrerequisitesParserSpec extends AnyWordSpec with ParserSpecHelper wi
         )
       )
       assert(rest.isEmpty)
-    }
 
-    "parse prerequisites with not text raw" in {
-      val m1    = UUID.randomUUID
-      val m2    = UUID.randomUUID
-      val input =
-        s"""recommended_prerequisites:
-           |  modules:
-           |    - module.$m1
-           |    - module.$m2""".stripMargin
-      val (res, rest) = recommendedPrerequisitesParserRaw.parse(input)
+      val (rawResult, rawRest) = recommendedPrerequisitesParserRaw.parse(input)
       assert(
-        res.value == ModulePrerequisiteEntryProtocol(
+        rawResult.value == ModulePrerequisiteEntryProtocol(
           "",
           List(m1, m2),
         )
       )
-      assert(rest.isEmpty)
+      assert(rawRest.isEmpty)
     }
 
-    "parse without dashes" in {
+    "parse module references without list markers" in {
       val input = """recommended_prerequisites:
                     |  text: dadasssdasd
                     |  modules: module.5941afae-a356-4dce-9e9b-1b70371c8202
@@ -123,7 +103,12 @@ class ModulePrerequisitesParserSpec extends AnyWordSpec with ParserSpecHelper wi
                     |  modules: module.438d1da2-cf41-4978-a9d3-e53f74f1e2ad
                     |status: status.inactive""".stripMargin
       val (res, rest) = ModulePrerequisitesParser.parser.parse(input)
-      assert(res.isRight)
+      assert(
+        res.value == ParsedPrerequisites(
+          Some(ParsedPrerequisiteEntry("dadasssdasd", List(UUID.fromString("5941afae-a356-4dce-9e9b-1b70371c8202")))),
+          Some(ParsedPrerequisiteEntry("test", List(UUID.fromString("438d1da2-cf41-4978-a9d3-e53f74f1e2ad"))))
+        )
+      )
       assert(rest == "status: status.inactive")
     }
   }

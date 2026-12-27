@@ -6,12 +6,10 @@ import cats.data.NonEmptyList
 import helper.*
 import models.core.*
 import models.core.ExamPhases.ExamPhase
-import models.EmploymentType.WMA
 import models.ModuleWorkload
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
 import org.scalatest.OptionValues
-import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import parsing.types.*
 import parsing.ParserSpecHelper
 
@@ -20,8 +18,6 @@ class THKV1ParserSpec
     with ParserSpecHelper
     with EitherValues
     with OptionValues
-    with GuiceOneAppPerSuite
-    with FakeApplication
     with FakeLocations
     with FakeLanguages
     with FakeStatus
@@ -33,18 +29,13 @@ class THKV1ParserSpec
     with FakeSpecializations {
 
   import THKV1Parser.*
-  val parser = app.injector.instanceOf(classOf[THKV1Parser])
-
-  val moduleCodeParser   = idParser
-  val moduleTitleParser  = titleParser
-  val moduleAbbrevParser = abbreviationParser
-  val metadataParser     = parser.parser
+  private val metadataParser = new THKV1Parser().parser
 
   "A Metadata Parser" when {
     "parse module code" should {
       "return a valid uuid" in {
         val id          = UUID.fromString("00895144-30e4-4bd2-b800-bb706686d950")
-        val (res, rest) = moduleCodeParser.parse(
+        val (res, rest) = idParser.parse(
           "id: 00895144-30e4-4bd2-b800-bb706686d950\n"
         )
         assert(res.value == id)
@@ -53,7 +44,7 @@ class THKV1ParserSpec
 
       "fail if the uuid is invalid" in {
         assertError(
-          moduleCodeParser,
+          idParser,
           "id: 123\n",
           "uuid",
           Some("")
@@ -65,21 +56,21 @@ class THKV1ParserSpec
 
       "return the module title" in {
         val (res1, rest1) =
-          moduleTitleParser.parse("title: Algorithmik\n")
+          titleParser.parse("title: Algorithmik\n")
         assert(res1.value == "Algorithmik")
         assert(rest1.isEmpty)
       }
 
       "return the module title even if there is whitespace" in {
         val (res2, rest2) =
-          moduleTitleParser.parse("title:      Algorithmik   \n")
+          titleParser.parse("title:      Algorithmik   \n")
         assert(res2.value == "Algorithmik")
         assert(rest2.isEmpty)
       }
     }
 
     "parse module abbreviation" in {
-      val (res, rest) = moduleAbbrevParser.parse("abbreviation: ALG\n")
+      val (res, rest) = abbreviationParser.parse("abbreviation: ALG\n")
       assert(res.value == "ALG")
       assert(rest.isEmpty)
     }
@@ -111,46 +102,8 @@ class THKV1ParserSpec
         assert(metadata.season == Season("ws", "Wintersemester", "--"))
         assert(
           metadata.responsibilities == ModuleResponsibilities(
-            NonEmptyList.one(
-              Identity.Person(
-                "ald",
-                "Dobrynin",
-                "Alexander",
-                "M.Sc.",
-                List("f10"),
-                "ad",
-                Some("ald"),
-                isActive = true,
-                WMA,
-                None,
-              )
-            ),
-            NonEmptyList.of(
-              Identity.Person(
-                "ald",
-                "Dobrynin",
-                "Alexander",
-                "M.Sc.",
-                List("f10"),
-                "ad",
-                Some("ald"),
-                isActive = true,
-                WMA,
-                None,
-              ),
-              Identity.Person(
-                "abe",
-                "Bertels",
-                "Anja",
-                "B.Sc.",
-                List("f10"),
-                "ab",
-                Some("abe"),
-                isActive = true,
-                WMA,
-                None,
-              )
-            )
+            NonEmptyList.one(ald),
+            NonEmptyList.of(ald, abe)
           )
         )
         assert(
@@ -223,34 +176,8 @@ class THKV1ParserSpec
         assert(metadata.season == Season("ss", "Sommersemester", "--"))
         assert(
           metadata.responsibilities == ModuleResponsibilities(
-            NonEmptyList.one(
-              Identity.Person(
-                "ald",
-                "Dobrynin",
-                "Alexander",
-                "M.Sc.",
-                List("f10"),
-                "ad",
-                Some("ald"),
-                isActive = true,
-                WMA,
-                None,
-              )
-            ),
-            NonEmptyList.one(
-              Identity.Person(
-                "ald",
-                "Dobrynin",
-                "Alexander",
-                "M.Sc.",
-                List("f10"),
-                "ad",
-                Some("ald"),
-                isActive = true,
-                WMA,
-                None,
-              )
-            )
+            NonEmptyList.one(ald),
+            NonEmptyList.one(ald)
           )
         )
         assert(
