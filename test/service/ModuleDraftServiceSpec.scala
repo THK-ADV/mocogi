@@ -274,7 +274,9 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
       if bypass then await(f.reviewService.fastForward(moduleId, person))
       else await(f.reviewService.create(moduleId, person))
 
-      verifyNoInteractions(f.directors, f.reviews)
+      verifyNoInteractions(f.directors)
+      verify(f.reviews).delete(moduleId)
+      verifyNoMoreInteractions(f.reviews)
       verify(f.mrs).create(
         branch,
         Branch("preview"),

@@ -32,13 +32,15 @@ trait ModuleReviewCheck extends UsesClientErrors {
         else {
           request.body match {
             case moduleReviewRequest: ModuleReviewRequest =>
-              moduleReviewService.hasPendingReview(moduleReviewRequest.reviews, request.person.id).map {
-                case true  => None
-                case false =>
-                  Some(
-                    forbiddenForUser(request, request.request.token.username, Some("to review the module"))
-                  )
-              }
+              moduleReviewService
+                .canDecide(moduleReviewRequest.reviews, request.person.id, moduleReviewRequest.approved)
+                .map {
+                  case true  => None
+                  case false =>
+                    Some(
+                      forbiddenForUser(request, request.request.token.username, Some("to review the module"))
+                    )
+                }
             case _ =>
               Future.successful(Some(clientErrors.badRequest(request, "Invalid request body")))
           }
