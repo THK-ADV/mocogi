@@ -11,18 +11,17 @@ import scala.util.Success
 import auth.CampusId
 import cats.data.NonEmptyList
 import database.repo.ModuleReviewRepository
+import models.PersonCore
 import org.apache.pekko.actor.Actor
 import org.apache.pekko.actor.ActorRef
 import play.api.i18n.Lang
 import play.api.i18n.MessagesApi
 import play.api.Logging
 import service.mail.MailActor.SendMail
-import service.notification.ReviewNotificationActor.DryRun
 import service.notification.ReviewNotificationActor.NotifyAllPendingReviews
 
 object ReviewNotificationActor {
-  case object NotifyAllPendingReviews
-  case object DryRun
+  final case class NotifyAllPendingReviews(dryRun: Boolean)
 }
 
 final class ReviewNotificationActor @Inject() (
@@ -36,26 +35,22 @@ final class ReviewNotificationActor @Inject() (
   given Lang(Locale.GERMANY)
 
   override def receive = {
-    case NotifyAllPendingReviews => go(dryRun = false)
-    case DryRun                  => go(dryRun = true)
-  }
-
-  private def go(dryRun: Boolean): Unit = {
-    repo.getAllPending().onComplete {
-      case Success(xs) =>
-        val prefix = if dryRun then "[DRY] " else ""
-        logger.info(s"${prefix}Sending emails to all recipients of pending reviews...")
-        sendMail(xs, dryRun)
-      case Failure(e) =>
-        logger.error("Failed to retrieve all pending review from db", e)
-    }
+    case NotifyAllPendingReviews(dryRun) =>
+      repo.getAllPending().onComplete {
+        case Success(xs) =>
+          val prefix = if dryRun then "[DRY] " else ""
+          logger.info(s"${prefix}Sending emails to all recipients of pending reviews...")
+          sendMail(xs, dryRun)
+        case Failure(e) =>
+          logger.error("Failed to retrieve all pending review from db", e)
+      }
   }
 
   private def sendMail(reviews: Seq[ModuleReviewRepository.PendingModuleReview], dryRun: Boolean): Unit = {
     reviews
       .groupBy(_.director)
       .foreach {
-        case (dir, xs) if dir.campusId.nonEmpty && xs.nonEmpty =>
+        case (PersonCore(_, _, _, Some(campusId)), xs) =>
           val subject = messages("module_review.notification.subject")
           val body    = StringBuilder()
           body.append(messages("module_review.notification.opening"))
@@ -83,13 +78,8 @@ final class ReviewNotificationActor @Inject() (
           body.append("\n\n")
           body.append(messages("module_review.notification.closing"))
 
-          if dryRun then {
-            val receiver = "alexander.dobrynin@th-koeln.de"
-            mailActor ! SendMail(subject, body.toString(), NonEmptyList.one(receiver), Nil)
-          } else {
-            val receiver = CampusId(dir.campusId.get).toMailAddress
-            mailActor ! SendMail(subject, body.toString(), NonEmptyList.one(receiver), Nil)
-          }
+          val receiver = if dryRun then "alexander.dobrynin@th-koeln.de" else CampusId(campusId).toMailAddress
+          mailActor ! SendMail(subject, body.toString(), NonEmptyList.one(receiver), Nil)
         case (dir, _) =>
           logger.info(s"no mail address found for user ${dir.id}")
       }

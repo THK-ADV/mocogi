@@ -14,7 +14,6 @@ import scala.util.Success
 import scala.util.Try
 
 import auth.AuthorizationAction
-import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
 import controllers.unlessNoCache
 import controllers.ResourceCache
@@ -70,29 +69,27 @@ final class SemesterPlanController @Inject() (
     }
 
   def create() =
-    auth(parse.json[SemesterPlanInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[SemesterPlanInput]) =>
-        validated(r.body)(label =>
-          repo
-            .create(r.body.start, r.body.end, r.body.kind, label)
-            .andThen(invalidate("semesterplan"))
-            .map(e => Created(Json.toJson(e)))
-        )
+    auth(parse.json[SemesterPlanInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      validated(r.body)(label =>
+        repo
+          .create(r.body.start, r.body.end, r.body.kind, label)
+          .andThen(invalidate("semesterplan"))
+          .map(e => Created(Json.toJson(e)))
+      )
     }
 
   def update(id: UUID) =
-    auth(parse.json[SemesterPlanInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[SemesterPlanInput]) =>
-        validated(r.body)(label =>
-          repo
-            .update(id, r.body.start, r.body.end, r.body.kind, label)
-            .andThen(invalidate("semesterplan"))
-            .map(_.fold(notFound(s"semester plan entry $id"))(e => Ok(Json.toJson(e))))
-        )
+    auth(parse.json[SemesterPlanInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      validated(r.body)(label =>
+        repo
+          .update(id, r.body.start, r.body.end, r.body.kind, label)
+          .andThen(invalidate("semesterplan"))
+          .map(_.fold(notFound(s"semester plan entry $id"))(e => Ok(Json.toJson(e))))
+      )
     }
 
   def delete(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { _ =>
       repo
         .delete(id)
         .andThen(invalidate("semesterplan"))
@@ -103,13 +100,12 @@ final class SemesterPlanController @Inject() (
     cache("semesterphases", 1.hour)(Action.async(_ => repo.allPhases().map(ps => Ok(Json.toJson(ps)))))
 
   def upsertPhases() =
-    auth(parse.json[SemesterPhases]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[SemesterPhases]) =>
-        repo.upsertPhases(r.body).andThen(invalidate("semesterphases")).map(_ => Ok(Json.toJson(r.body)))
+    auth(parse.json[SemesterPhases]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      repo.upsertPhases(r.body).andThen(invalidate("semesterphases")).map(_ => Ok(Json.toJson(r.body)))
     }
 
   def deletePhases(semester: String) =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { _ =>
       repo
         .deletePhases(semester)
         .andThen(invalidate("semesterphases"))

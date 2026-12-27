@@ -11,7 +11,6 @@ import scala.util.Success
 import scala.util.Try
 
 import auth.AuthorizationAction
-import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
 import controllers.ResourceCache
 import database.repo.schedule.ScheduleEntryRepository
@@ -66,23 +65,20 @@ final class ScheduleEntryController @Inject() (
 
   /** Creates new schedule entries from the JSON payload and returns the created entries as JSON. */
   def create() =
-    auth(parse.json[List[ScheduleEntryProtocol]]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[List[ScheduleEntryProtocol]]) =>
-        repo.create(r.body).andThen(invalidate).map(Created(_))
+    auth(parse.json[List[ScheduleEntryProtocol]]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      repo.create(r.body).andThen(invalidate).map(Created(_))
     }
 
   /** Updates an existing schedule entry identified by `id` with the provided JSON payload. */
   def update(id: UUID) =
-    auth(parse.json[ScheduleEntryProtocol]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[ScheduleEntryProtocol]) =>
-        repo.update(id, r.body).andThen(invalidate).map(Ok(_)).recover(clientError)
+    auth(parse.json[ScheduleEntryProtocol]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      repo.update(id, r.body).andThen(invalidate).map(Ok(_)).recover(clientError)
     }
 
   /** Updates every schedule entry in the same series as `id` with the provided JSON payload. */
   def updateSeries(id: UUID) =
-    auth(parse.json[ScheduleEntryProtocol]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[ScheduleEntryProtocol]) =>
-        repo.updateSeries(id, r.body).andThen(invalidate).map(Ok(_)).recover(clientError)
+    auth(parse.json[ScheduleEntryProtocol]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      repo.updateSeries(id, r.body).andThen(invalidate).map(Ok(_)).recover(clientError)
     }
 
   /** Checks whether a schedule entry series exists for `seriesID` and returns the series data */
@@ -95,16 +91,11 @@ final class ScheduleEntryController @Inject() (
 
   /** Deletes the schedule entry identified by `id`. */
   def delete(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { _ =>
       repo.delete(id).andThen(invalidate).map(if _ then NoContent else NotFound)
     }
 
   private def invalidate[A]: PartialFunction[Try[A], Unit] = {
     case Success(_) => cache.invalidate("scheduleentries")
-  }
-
-  private def clientError: PartialFunction[Throwable, Result] = {
-    case _: NoSuchElementException   => NotFound
-    case e: IllegalArgumentException => BadRequest(Json.obj("message" -> e.getMessage))
   }
 }

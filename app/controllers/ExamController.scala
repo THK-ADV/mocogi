@@ -8,7 +8,6 @@ import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
 import auth.AuthorizationAction
-import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
 import database.repo.ExamPlanRepository
 import database.repo.ExamRepository
@@ -42,25 +41,25 @@ final class ExamController @Inject() (
   import ExamController.*
 
   def all() =
-    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async((_: UserRequest[AnyContent]) => repo.all().map(Ok(_)))
+    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async(_ => repo.all().map(Ok(_)))
 
   def forModule(module: UUID) =
-    auth.andThen(resolveUser).andThen(canEditModule(module)).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canEditModule(module)).async { _ =>
       repo.moduleExams(module).map(_.fold(NotFound(Json.obj("message" -> s"module $module not found")))(Ok(_)))
     }
 
   def create() =
-    auth(parse.json[ExamInput]).andThen(resolveUser).andThen(canUpdateExamPlan).async { (r: UserRequest[ExamInput]) =>
+    auth(parse.json[ExamInput]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
       validated(r.body)((name, modules) => repo.create(name, modules).map(Created(_)))
     }
 
   def update(id: UUID) =
-    auth(parse.json[ExamInput]).andThen(resolveUser).andThen(canUpdateExamPlan).async { (r: UserRequest[ExamInput]) =>
+    auth(parse.json[ExamInput]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
       validated(r.body)((name, modules) => repo.update(id, name, modules).map(_.fold(notFound(id))(Ok(_))))
     }
 
   def delete(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { _ =>
       repo.delete(id).map {
         case Some(true)  => NoContent
         case Some(false) =>
@@ -70,12 +69,12 @@ final class ExamController @Inject() (
     }
 
   def merge() =
-    auth(parse.json[ExamMerge]).andThen(resolveUser).andThen(canUpdateExamPlan).async { (r: UserRequest[ExamMerge]) =>
+    auth(parse.json[ExamMerge]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
       val m = r.body
       if m.sources.isEmpty || m.sources.contains(m.target) then
         Future.successful(badRequest("sources must not be empty or contain the target"))
       else
-        name(m.name).fold(
+        singleLine("name", m.name).fold(
           e => Future.successful(badRequest(e)),
           n =>
             repo
@@ -88,7 +87,7 @@ final class ExamController @Inject() (
   private def validated(input: ExamInput)(f: (String, Set[UUID]) => Future[Result]): Future[Result] =
     if input.modules.isEmpty then Future.successful(badRequest("modules must not be empty"))
     else
-      name(input.name).fold(
+      singleLine("name", input.name).fold(
         e => Future.successful(badRequest(e)),
         n => f(n, input.modules.toSet).recover { case e: IllegalArgumentException => badRequest(e.getMessage) }
       )
@@ -106,14 +105,4 @@ object ExamController {
   given Reads[ExamInput] = Json.reads
 
   given Reads[ExamMerge] = Json.reads
-
-  /** Trims the name and requires it to be non-empty and single-line. */
-  def name(raw: String): Either[String, String] = {
-    val trimmed = raw.trim
-    Either.cond(
-      trimmed.nonEmpty && !trimmed.exists(c => c == '\n' || c == '\r'),
-      trimmed,
-      "name must be a non-empty single-line string"
-    )
-  }
 }

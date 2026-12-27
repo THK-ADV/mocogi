@@ -267,7 +267,7 @@ final class ModuleDraftService @Inject() (
           s"module draft update failed reason=previous_print_unreadable module=${draft.module} lastCommit=${draft.lastCommit.fold("-")(_.value)}"
         )
         Future.failed(
-          PipelineError.parser(ParsingError("a readable committed module", "<omitted>"), Some(draft.module))
+          PipelineError.Parser(ParsingError("a readable committed module", "<omitted>"), Some(draft.module))
         )
     }
 

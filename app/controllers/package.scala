@@ -1,9 +1,15 @@
 import scala.concurrent.duration.Duration
 
+import cats.syntax.either.*
+import cats.syntax.traverse.*
+import models.Semester
 import play.api.cache.Cached
 import play.api.http.HeaderNames.CACHE_CONTROL
+import play.api.libs.json.Json
 import play.api.mvc.EssentialAction
 import play.api.mvc.RequestHeader
+import play.api.mvc.Result
+import play.api.mvc.Results.BadRequest
 
 package object controllers {
 
@@ -30,11 +36,27 @@ package object controllers {
   }
 
   extension (self: RequestHeader) {
+    private[controllers] def semesterFilter: Either[Result, Option[String]] =
+      self.getQueryString("semester").traverse { value =>
+        Either
+          .catchNonFatal(Semester(value).id)
+          .leftMap(_ => BadRequest(Json.obj("message" -> s"invalid semester: $value")))
+      }
+
     def isExtended: Boolean =
       self
         .getQueryString("extend")
         .flatMap(_.toBooleanOption)
         .getOrElse(false)
+  }
+
+  private[controllers] def singleLine(field: String, raw: String): Either[String, String] = {
+    val trimmed = raw.trim
+    Either.cond(
+      trimmed.nonEmpty && !trimmed.exists(c => c == '\n' || c == '\r'),
+      trimmed,
+      s"$field must be a non-empty single-line string"
+    )
   }
 
   object MimeTypes {

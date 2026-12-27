@@ -11,7 +11,6 @@ import scala.util.Success
 import scala.util.Try
 
 import auth.AuthorizationAction
-import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
 import database.repo.CourseRepository
 import database.repo.PermissionRepository
@@ -37,7 +36,7 @@ final class CourseController @Inject() (
   import CourseController.*
 
   def all() =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async((_: UserRequest[AnyContent]) => repo.all().map(Ok(_)))
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async(_ => repo.all().map(Ok(_)))
 
   /** All courses with the ids of their modules, the options of schedule filters and editors. */
   def options() = cache("courses", 15.minutes)(Action.async(_ => repo.options().map(Ok(_).as(JSON))))
@@ -46,25 +45,23 @@ final class CourseController @Inject() (
   def defaults(id: UUID) = Action.async(_ => repo.defaults(id).map(_.fold(notFound(id))(Ok(_))))
 
   def create() =
-    auth(parse.json[CourseInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[CourseInput]) =>
-        val c = r.body
-        validated(c)((name, abbrev) =>
-          repo.create(name, abbrev, c.phase, c.modules.toSet).andThen(invalidate).map(Created(_))
-        )
+    auth(parse.json[CourseInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      val c = r.body
+      validated(c)((name, abbrev) =>
+        repo.create(name, abbrev, c.phase, c.modules.toSet).andThen(invalidate).map(Created(_))
+      )
     }
 
   def update(id: UUID) =
-    auth(parse.json[CourseInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[CourseInput]) =>
-        val c = r.body
-        validated(c)((name, abbrev) =>
-          repo.update(id, name, abbrev, c.phase, c.modules.toSet).andThen(invalidate).map(_.fold(notFound(id))(Ok(_)))
-        )
+    auth(parse.json[CourseInput]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      val c = r.body
+      validated(c)((name, abbrev) =>
+        repo.update(id, name, abbrev, c.phase, c.modules.toSet).andThen(invalidate).map(_.fold(notFound(id))(Ok(_)))
+      )
     }
 
   def addModule(id: UUID, module: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { _ =>
       repo
         .addModule(id, module)
         .andThen(invalidate)
@@ -73,7 +70,7 @@ final class CourseController @Inject() (
     }
 
   def delete(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdatePlanDraft).async { _ =>
       repo.delete(id).andThen(invalidate).map {
         case Some(true)  => NoContent
         case Some(false) => Conflict(Json.obj("message" -> s"course $id is referenced by a schedule entry or booking"))
@@ -82,20 +79,19 @@ final class CourseController @Inject() (
     }
 
   def merge() =
-    auth(parse.json[CourseMerge]).andThen(resolveUser).andThen(canUpdatePlanDraft).async {
-      (r: UserRequest[CourseMerge]) =>
-        val m = r.body
-        if m.sources.isEmpty || m.sources.contains(m.target) then
-          Future.successful(badRequest("sources must not be empty or contain the target"))
-        else
-          fields(m.name, m.abbrev, m.phase).fold(
-            e => Future.successful(badRequest(e)),
-            (name, abbrev) =>
-              repo
-                .merge(m.target, m.sources.toSet, name, abbrev, m.phase)
-                .andThen(invalidate)
-                .map(if _ then NoContent else NotFound(Json.obj("message" -> "course not found")))
-          )
+    auth(parse.json[CourseMerge]).andThen(resolveUser).andThen(canUpdatePlanDraft).async { r =>
+      val m = r.body
+      if m.sources.isEmpty || m.sources.contains(m.target) then
+        Future.successful(badRequest("sources must not be empty or contain the target"))
+      else
+        fields(m.name, m.abbrev, m.phase).fold(
+          e => Future.successful(badRequest(e)),
+          (name, abbrev) =>
+            repo
+              .merge(m.target, m.sources.toSet, name, abbrev, m.phase)
+              .andThen(invalidate)
+              .map(if _ then NoContent else NotFound(Json.obj("message" -> "course not found")))
+        )
     }
 
   /** Calls `f` with the trimmed name and abbreviation of a valid input. */
@@ -135,13 +131,4 @@ object CourseController {
         n <- singleLine("name", name)
         a <- singleLine("abbrev", abbrev)
       } yield (n, a)
-
-  private def singleLine(field: String, raw: String): Either[String, String] = {
-    val trimmed = raw.trim
-    Either.cond(
-      trimmed.nonEmpty && !trimmed.exists(c => c == '\n' || c == '\r'),
-      trimmed,
-      s"$field must be a non-empty single-line string"
-    )
-  }
 }

@@ -7,11 +7,9 @@ import javax.inject.Singleton
 
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
-import scala.util.control.NonFatal
 
 import auth.AuthorizationAction
 import cats.syntax.either.*
-import controllers.actions.UserRequest
 import controllers.actions.UserResolveAction
 import database.repo.ExamPlanRepository
 import database.repo.PermissionRepository
@@ -21,7 +19,6 @@ import models.ExamPlanProtocol
 import models.ExamPoolConfig
 import models.ExamRoomAllocation
 import models.InvigilationDutyRef
-import models.Semester
 import permission.ExamPlanningCheck
 import permission.ExamPlanningViewCheck
 import play.api.libs.json.JsError
@@ -49,13 +46,13 @@ final class ExamPlanController @Inject() (
 
   /** Returns the exam plans, optionally only those of the `semester`. */
   def all() =
-    auth.andThen(resolveUser).andThen(canViewExamPlan).async { (r: UserRequest[AnyContent]) =>
-      semester(r.getQueryString("semester")).fold(Future.successful, repo.all(_).map(p => Ok(Json.toJson(p))))
+    auth.andThen(resolveUser).andThen(canViewExamPlan).async { r =>
+      r.semesterFilter.fold(Future.successful, repo.all(_).map(p => Ok(Json.toJson(p))))
     }
 
   /** Returns the exam plan with its semester and whether it differs from its published copies. */
   def get(id: UUID) =
-    auth.andThen(resolveUser).andThen(canViewExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canViewExamPlan).async { _ =>
       repo.get(id).map {
         case Some((plan, semester, changes)) =>
           Ok(Json.obj("examPlan" -> plan, "semester" -> semester, "hasUnpublishedChanges" -> changes))
@@ -65,25 +62,25 @@ final class ExamPlanController @Inject() (
 
   /** Creates the exam plan of the semester and phase and returns it. */
   def create() =
-    auth(parse.json[ExamPlanProtocol]).andThen(resolveUser).andThen(canUpdateExamPlan).async {
-      (r: UserRequest[ExamPlanProtocol]) => repo.create(r.body).map(p => Created(Json.toJson(p))).recover(clientError)
+    auth(parse.json[ExamPlanProtocol]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
+      repo.create(r.body).map(p => Created(Json.toJson(p))).recover(clientError)
     }
 
   /** Deletes the exam plan with its appointments. A published or closed exam plan responds with a conflict. */
   def delete(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { _ =>
       repo.delete(id).map(_ => NoContent).recover(clientError)
     }
 
   /** Publishes the current state of the exam plan, which stays editable and can be published again until closed. */
   def publish(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { _ =>
       repo.publish(id).map(_ => NoContent).recover(clientError)
     }
 
   /** Closes the exam plan, which is final. A plan with unpublished changes responds with a conflict. */
   def close(id: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { _ =>
       repo.close(id).map(_ => NoContent).recover(clientError)
     }
 
@@ -92,7 +89,7 @@ final class ExamPlanController @Inject() (
    * `ExamPoolConfig`.
    */
   def pool(plan: UUID) =
-    auth.andThen(resolveUser).andThen(canViewExamPlan).async { (r: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canViewExamPlan).async { r =>
       r.getQueryString("config")
         .flatMap(c => Either.catchNonFatal(Json.parse(c)).toOption)
         .map(_.validate[ExamPoolConfig]) match {
@@ -104,22 +101,21 @@ final class ExamPlanController @Inject() (
 
   /** Returns the shared pool configuration of the exam plan. */
   def poolConfig(plan: UUID) =
-    auth.andThen(resolveUser).andThen(canViewExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canViewExamPlan).async { _ =>
       repo.poolConfig(plan).map(c => Ok(Json.toJson(c))).recover(clientError)
     }
 
   /** Replaces the shared pool configuration of the exam plan and returns it. */
   def updatePoolConfig(plan: UUID) =
-    auth(parse.json[ExamPoolConfig]).andThen(resolveUser).andThen(canUpdateExamPlan).async {
-      (r: UserRequest[ExamPoolConfig]) =>
-        repo.setPoolConfig(plan, r.body).map(c => Ok(Json.toJson(c))).recover(clientError)
+    auth(parse.json[ExamPoolConfig]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
+      repo.setPoolConfig(plan, r.body).map(c => Ok(Json.toJson(c))).recover(clientError)
     }
 
   /** Returns the published appointments of the `semester` and/or overlapping `from` and `to` (epoch milliseconds). */
   def published() =
     Action.async { (r: Request[AnyContent]) =>
       (for {
-        s <- semester(r.getQueryString("semester"))
+        s <- r.semesterFilter
         i <- interval(r)
         _ <- Either.raiseUnless(s.nonEmpty || i.nonEmpty)(badRequest("either semester or from and to are required"))
       } yield repo.published(s, i).map(Ok(_))).fold(Future.successful, identity)
@@ -130,55 +126,44 @@ final class ExamPlanController @Inject() (
    * ended ones or, if `past`, the ended ones, see `exams.get_invigilations`.
    */
   def invigilations(person: Option[String], past: Boolean, limit: Option[Int], offset: Int) =
-    auth.andThen(resolveUser).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).async { _ =>
       if limit.exists(_ < 0) || offset < 0 then Future.successful(badRequest("limit and offset must not be negative"))
       else repo.invigilations(person, past, limit, offset).map(Ok(_).as(JSON))
     }
 
   /** Returns the appointments of the exam plan, optionally only those overlapping `from` and `to`. */
   def entries(plan: UUID) =
-    auth.andThen(resolveUser).andThen(canViewExamPlan).async { (r: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canViewExamPlan).async { r =>
       interval(r).fold(Future.successful, repo.drafts(plan, _).map(Ok(_)).recover(clientError))
     }
 
   /** Creates appointments of existing exams and returns them. */
   def createEntries(plan: UUID) =
-    auth(parse.json[List[ExamEntryCreate]]).andThen(resolveUser).andThen(canUpdateExamPlan).async {
-      (r: UserRequest[List[ExamEntryCreate]]) =>
-        repo.createEntries(plan, r.body).map(Created(_)).recover(clientError)
+    auth(parse.json[List[ExamEntryCreate]]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
+      repo.createEntries(plan, r.body).map(Created(_)).recover(clientError)
     }
 
   /** Replaces the planning fields of the appointment, keeping its rooms, and returns it. */
   def updateEntry(plan: UUID, entry: UUID) =
-    auth(parse.json[ExamEntryUpdate]).andThen(resolveUser).andThen(canUpdateExamPlan).async {
-      (r: UserRequest[ExamEntryUpdate]) => repo.updateEntry(plan, entry, r.body).map(Ok(_)).recover(clientError)
+    auth(parse.json[ExamEntryUpdate]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
+      repo.updateEntry(plan, entry, r.body).map(Ok(_)).recover(clientError)
     }
 
   /** Replaces the room allocations of the appointment and returns it. */
   def updateRooms(plan: UUID, entry: UUID) =
-    auth(parse.json[List[ExamRoomAllocation]]).andThen(resolveUser).andThen(canUpdateExamPlan).async {
-      (r: UserRequest[List[ExamRoomAllocation]]) =>
-        repo.setRooms(plan, entry, r.body).map(Ok(_)).recover(clientError)
+    auth(parse.json[List[ExamRoomAllocation]]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
+      repo.setRooms(plan, entry, r.body).map(Ok(_)).recover(clientError)
     }
 
   /** Fills the open invigilator demand of the selected rooms and returns all appointments of the exam plan. */
   def assignInvigilators(plan: UUID) =
-    auth(parse.json[List[InvigilationDutyRef]]).andThen(resolveUser).andThen(canUpdateExamPlan).async {
-      (r: UserRequest[List[InvigilationDutyRef]]) =>
-        repo.assignInvigilators(plan, r.body.toSet).map(Ok(_)).recover(clientError)
+    auth(parse.json[List[InvigilationDutyRef]]).andThen(resolveUser).andThen(canUpdateExamPlan).async { r =>
+      repo.assignInvigilators(plan, r.body.toSet).map(Ok(_)).recover(clientError)
     }
 
   def deleteEntry(plan: UUID, entry: UUID) =
-    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { (_: UserRequest[AnyContent]) =>
+    auth.andThen(resolveUser).andThen(canUpdateExamPlan).async { _ =>
       repo.deleteEntry(plan, entry).map(if _ then NoContent else NotFound).recover(clientError)
-    }
-
-  private def semester(raw: Option[String]): Either[Result, Option[String]] =
-    raw match {
-      case Some(value) =>
-        try Right(Some(Semester(value).id))
-        catch case NonFatal(_) => Left(badRequest(s"invalid semester: $value"))
-      case None => Right(None)
     }
 
   private def interval(r: RequestHeader): Either[Result, Option[(Instant, Instant)]] =

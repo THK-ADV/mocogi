@@ -15,7 +15,6 @@ import play.api.mvc.AnyContent
 import play.api.mvc.ControllerComponents
 import security.ClientErrorResponse
 import service.image.PeopleImageUpdateActor
-import service.notification.ReviewNotificationActor.DryRun
 import service.notification.ReviewNotificationActor.NotifyAllPendingReviews
 
 final class ServiceController @Inject() (
@@ -30,9 +29,8 @@ final class ServiceController @Inject() (
 
   def notifyReviewer() =
     auth.andThen(hasRole(Role.NotifyReviewer)).apply { (r: TokenRequest[AnyContent]) =>
-      val dryRun  = r.getQueryString("dryRun").flatMap(_.toBooleanOption).getOrElse(true)
-      val message = if dryRun then DryRun else NotifyAllPendingReviews
-      reviewNotifier ! message
+      val dryRun = r.getQueryString("dryRun").flatMap(_.toBooleanOption).getOrElse(true)
+      reviewNotifier ! NotifyAllPendingReviews(dryRun)
       NoContent
     }
 

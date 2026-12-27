@@ -8,10 +8,9 @@ import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
 import cats.data.EitherT
+import cats.syntax.either.*
 import cli.MarkdownCLI
 import models.*
-import ops.bimap
-import ops.mapErr
 import ops.toFuture
 import ops.unwrap
 import parsing.types.Module
@@ -45,11 +44,7 @@ final class MetadataPipeline @Inject() (
     for {
       parsed  <- parse
       context <- context
-    } yield parsed match {
-      case Left(errors)  => Left(errors)
-      case Right(parsed) =>
-        MetadataValidationService.validateMany(context, parsed)
-    }
+    } yield parsed.flatMap(MetadataValidationService.validateMany(context, _))
   }
 
   /**
@@ -91,9 +86,9 @@ final class MetadataPipeline @Inject() (
       context <- context
     } yield {
       val lintErrors = linted.fold(
-        error => Seq(PipelineError.printer(PrintingError("Markdown lint", error), None)),
+        error => Seq(PipelineError.Printer(PrintingError("Markdown lint", error), None)),
         _.map { (moduleId, error) =>
-          PipelineError.printer(PrintingError("Markdown lint", error), moduleId)
+          PipelineError.Printer(PrintingError("Markdown lint", error), moduleId)
         }
       )
       val validation       = MetadataValidationService.validateMany(context, parsed)
@@ -108,18 +103,12 @@ final class MetadataPipeline @Inject() (
       protocol: ModuleProtocol,
       moduleId: UUID
   ): Future[Either[PipelineError, (Module, Print)]] =
-    EitherT
-      .fromEither[Future](print(protocol, moduleId))
-      .flatMap(print => EitherT(format(print, Some(moduleId))))
-      .flatMap(print =>
-        EitherT(parse(print, moduleId))
-          .flatMap(parsed => EitherT(validate(parsed._1)).map(metadata => (print, parsed, metadata)))
-      )
-      .map {
-        case (print, (_, de, en), metadata) =>
-          (Module(metadata, de, en), print)
-      }
-      .value
+    (for {
+      raw              <- EitherT.fromEither[Future](print(protocol, moduleId))
+      formatted        <- EitherT(format(raw, moduleId))
+      (parsed, de, en) <- EitherT(parse(formatted, moduleId))
+      metadata         <- EitherT(validate(parsed))
+    } yield (Module(metadata, de, en), formatted)).value
 
   private def validationContext(): Future[ValidationContext] = {
     val live    = moduleService.allModuleCoreWithRelations()
@@ -138,20 +127,20 @@ final class MetadataPipeline @Inject() (
   ): Either[PipelineError, Print] =
     moduleYamlPrinter
       .print(moduleId, protocol)
-      .bimap(PipelineError.printer(_, Some(moduleId)), Print.apply)
+      .bimap(PipelineError.Printer(_, Some(moduleId)), Print.apply)
 
-  private def format(print: Print, moduleId: Option[UUID]): Future[Either[PipelineError, Print]] =
+  private def format(print: Print, moduleId: UUID): Future[Either[PipelineError, Print]] =
     Future {
       markdownCLI
         .format(print.value)
         .bimap(
-          error => PipelineError.printer(PrintingError("formatted Markdown", error), moduleId),
+          error => PipelineError.Printer(PrintingError("formatted Markdown", error), Some(moduleId)),
           Print.apply
         )
     }
 
   private def parse(print: Print, moduleId: UUID): Future[Either[PipelineError, ParsedModule]] =
-    parser.parse(print).map(_.bimap(PipelineError.parser(_, Some(moduleId)), identity))
+    parser.parse(print).map(_.leftMap(PipelineError.Parser(_, Some(moduleId))))
 
   private def validate(metadata: ParsedMetadata): Future[Either[PipelineError, Metadata]] =
     validationContext().map(context => validate(context, metadata))
@@ -162,5 +151,5 @@ final class MetadataPipeline @Inject() (
   ): Either[PipelineError, Metadata] =
     MetadataValidationService
       .validate(context, metadata)
-      .mapErr(errs => PipelineError.validator(errs, Some(metadata.id)))
+      .leftMap(errs => PipelineError.validator(errs, Some(metadata.id)))
 }
