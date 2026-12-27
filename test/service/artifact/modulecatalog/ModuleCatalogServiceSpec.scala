@@ -3,14 +3,12 @@ package service.artifact.modulecatalog
 import java.time.LocalDate
 import java.util.UUID
 
-import cats.data.NonEmptyList
+import helper.FakeModule.protocol
 import models.*
 import models.core.Degree
-import models.core.ExamPhases.ExamPhase
 import models.core.IDLabel
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import parsing.types.ModuleContent
 
 final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
 
@@ -20,43 +18,8 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
   private val generic1  = UUID.fromString("00000000-0000-0000-0000-000000000003")
   private val generic2  = UUID.fromString("00000000-0000-0000-0000-000000000004")
 
-  private def emptyContent: ModuleContent = ModuleContent("", "", "", "", "")
-
-  private def protocol(
-      id: UUID,
-      title: String,
-      moduleType: String = "module",
-      mandatory: List[ModulePOMandatoryProtocol] = Nil,
-      optional: List[ModulePOOptionalProtocol] = Nil
-  ): ModuleProtocol =
-    ModuleProtocol(
-      Some(id),
-      MetadataProtocol(
-        title,
-        title.take(3).toUpperCase,
-        moduleType,
-        5.0,
-        "de",
-        1,
-        "ws",
-        ModuleWorkload(0, 0, 0, 0, 0, 0),
-        "active",
-        "gm",
-        None,
-        None,
-        NonEmptyList.one("nn"),
-        NonEmptyList.one("nn"),
-        ModuleAssessmentMethodsProtocol(List(ModuleAssessmentMethodEntryProtocol("exam", None, Nil))),
-        Examiner.NN,
-        NonEmptyList.one(ExamPhase.none.id),
-        ModulePrerequisitesProtocol(None, None),
-        ModulePOProtocol(mandatory, optional),
-        None,
-        None
-      ),
-      emptyContent,
-      emptyContent
-    )
+  private def mandatoryIn(semesters: Int*) =
+    List(ModulePOMandatoryProtocol(currentPO, None, semesters.toList, None))
 
   private def preview(module: ModuleProtocol): (ModuleProtocol, LocalDate) = module -> LocalDate.of(2026, 1, 1)
 
@@ -84,7 +47,7 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
   "ModuleCatalogService.applyModuleSelection" should {
     "preserve all PO modules for an empty selection" in {
       val first =
-        protocol(module1, "First", mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None)))
+        protocol(module1, "First", mandatory = mandatoryIn(1))
       val second = protocol(
         module2,
         "Second",
@@ -101,9 +64,9 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
 
     "remove globally excluded modules" in {
       val first =
-        protocol(module1, "First", mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None)))
+        protocol(module1, "First", mandatory = mandatoryIn(1))
       val second =
-        protocol(module2, "Second", mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(2), None)))
+        protocol(module2, "Second", mandatory = mandatoryIn(2))
 
       val filtered = ModuleCatalogService.applyModuleSelection(
         currentPO,
@@ -160,12 +123,21 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  private def rejection(
+      invalid: ModuleCatalogConfig,
+      modules: Vector[ModuleProtocol],
+      programs: Seq[StudyProgramView] = poOnly
+  ): String =
+    intercept[ModuleCatalogConfigException] {
+      ModuleCatalogService.validateConfig(currentPO, modules, programs, invalid)
+    }.getMessage
+
   "ModuleCatalogService.validateConfig" should {
     "accept an empty config" in {
       val module = protocol(
         module1,
         "Default",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None))
+        mandatory = mandatoryIn(1)
       )
 
       noException should be thrownBy {
@@ -178,12 +150,12 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         generic1,
         "Generic",
         moduleType = "generic_module",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(3), None))
+        mandatory = mandatoryIn(3)
       )
       val mandatory = protocol(
         module1,
         "Mandatory",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(3, 5), None))
+        mandatory = mandatoryIn(3, 5)
       )
       val option = protocol(
         module2,
@@ -220,26 +192,24 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector.empty, poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector.empty)
 
-      error.getMessage should include("excludedModuleIds references modules outside PO")
-      error.getMessage should include("excludedElectiveOptions references modules outside PO")
-      error.getMessage should include("semesterSelections references modules outside PO")
-      error.getMessage should include("genericModuleOccurrences references modules outside PO")
+      error should include("excludedModuleIds references modules outside PO")
+      error should include("excludedElectiveOptions references modules outside PO")
+      error should include("semesterSelections references modules outside PO")
+      error should include("genericModuleOccurrences references modules outside PO")
     }
 
     "reject invalid elective-option definitions" in {
       val regular = protocol(
         module1,
         "Regular",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None))
+        mandatory = mandatoryIn(1)
       )
       val option = protocol(
         module2,
         "Option",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None)),
+        mandatory = mandatoryIn(1),
         optional = List(ModulePOOptionalProtocol("other-po", None, module1, partOfCatalog = true, List(1)))
       )
       val invalid = config(
@@ -249,19 +219,17 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(regular, option), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(regular, option))
 
-      error.getMessage should include(s"genericModuleId $module1 is not a generic module")
-      error.getMessage should include(s"missing relationship $module2 -> $module1")
+      error should include(s"genericModuleId $module1 is not a generic module")
+      error should include(s"missing relationship $module2 -> $module1")
     }
 
     "reject duplicate semester selections" in {
       val module = protocol(
         module1,
         "Duplicate",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1, 2), None))
+        mandatory = mandatoryIn(1, 2)
       )
       val invalid = config(
         studyPlan = ModuleCatalogStudyPlanConfig(
@@ -274,18 +242,16 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(module), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(module))
 
-      error.getMessage should include(s"duplicate module id $module1")
+      error should include(s"duplicate module id $module1")
     }
 
     "reject selected semesters outside the module recommendations" in {
       val module = protocol(
         module1,
         "Ambiguous",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(3, 5), None))
+        mandatory = mandatoryIn(3, 5)
       )
       val invalid = config(
         studyPlan = ModuleCatalogStudyPlanConfig(
@@ -295,11 +261,9 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(module), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(module))
 
-      error.getMessage should include("expected one of 3, 5")
+      error should include("expected one of 3, 5")
     }
 
     "reject semester selections for non-mandatory modules" in {
@@ -316,11 +280,9 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(module), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(module))
 
-      error.getMessage should include(s"module $module1 is not mandatory")
+      error should include(s"module $module1 is not mandatory")
     }
 
     "reject manual sections for POs with specializations" in {
@@ -328,18 +290,16 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         studyPlan = ModuleCatalogStudyPlanConfig(List(StudyPlanSection(3, "Grundlagen")), Nil, Nil)
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector.empty, poWithSpecialization, invalid)
-      }
+      val error = rejection(invalid, Vector.empty, poWithSpecialization)
 
-      error.getMessage should include("sections cannot be used")
+      error should include("sections cannot be used")
     }
 
     "reject study-plan references to globally excluded modules" in {
       val module = protocol(
         module1,
         "Excluded",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None))
+        mandatory = mandatoryIn(1)
       )
       val invalid = config(
         moduleSelection = ModuleCatalogModuleSelectionConfig(List(module1), Nil),
@@ -350,18 +310,16 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(module), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(module))
 
-      error.getMessage should include("studyPlan references excluded modules")
+      error should include("studyPlan references excluded modules")
     }
 
     "reject generic occurrences for non-generic modules and non-positive counts" in {
       val module = protocol(
         module1,
         "Regular",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None))
+        mandatory = mandatoryIn(1)
       )
       val invalid = config(
         studyPlan = ModuleCatalogStudyPlanConfig(
@@ -371,12 +329,10 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(module), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(module))
 
-      error.getMessage should include("not a generic module")
-      error.getMessage should include("positive count")
+      error should include("not a generic module")
+      error should include("positive count")
     }
 
     "reject generic occurrences without mandatory semester data or with an invalid semester" in {
@@ -390,7 +346,7 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         generic2,
         "Mandatory generic",
         moduleType = "generic_module",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(5), None))
+        mandatory = mandatoryIn(5)
       )
       val invalid = config(
         studyPlan = ModuleCatalogStudyPlanConfig(
@@ -403,13 +359,11 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         )
       )
 
-      val error = intercept[ModuleCatalogConfigException] {
-        ModuleCatalogService.validateConfig(currentPO, Vector(optionalGeneric, mandatoryGeneric), poOnly, invalid)
-      }
+      val error = rejection(invalid, Vector(optionalGeneric, mandatoryGeneric))
 
-      error.getMessage should include(s"module $generic1 is not mandatory")
-      error.getMessage should include(s"module $generic1 has no recommended semesters")
-      error.getMessage should include(s"module $generic2 uses semester 4, expected one of 5")
+      error should include(s"module $generic1 is not mandatory")
+      error should include(s"module $generic1 has no recommended semesters")
+      error should include(s"module $generic2 uses semester 4, expected one of 5")
     }
   }
 
@@ -419,7 +373,7 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         generic1,
         "Generic Pool",
         moduleType = "generic_module",
-        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(5), None))
+        mandatory = mandatoryIn(5)
       )
       val option = protocol(
         module1,

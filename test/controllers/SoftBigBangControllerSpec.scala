@@ -4,67 +4,33 @@ import java.util.UUID
 
 import scala.concurrent.Future
 
-import auth.Authorization
 import auth.CampusId
-import auth.Token
-import cli.GitCLI
-import cli.MarkdownCLI
-import database.repo.PermissionRepository
 import git.api.IncompleteComparisonException
 import git.CommitId
 import git.CompareDiff
-import helper.FakeApplication
-import helper.FakeIdentities
-import models.core.Identity
 import models.ModuleCore
 import org.mockito.Mockito.*
-import org.scalatest.funsuite.AnyFunSuite
-import org.scalatest.matchers.should.Matchers
-import org.scalatest.BeforeAndAfterEach
-import org.scalatestplus.mockito.MockitoSugar
-import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import permission.PermissionType
 import permission.Permissions
 import play.api.inject.bind
 import play.api.inject.guice.GuiceableModule
 import play.api.libs.json.*
-import play.api.libs.mailer.MailerClient
-import play.api.libs.ws.WSClient
 import play.api.test.FakeRequest
 import play.api.test.Helpers.*
-import play.api.Environment
-import play.api.Mode
-import security.ClientErrorResponse
 import service.SoftBigBangService
 import service.SoftBigBangService.*
 
-final class SoftBigBangControllerSpec
-    extends AnyFunSuite
-    with Matchers
-    with MockitoSugar
-    with GuiceOneAppPerSuite
-    with FakeApplication
-    with FakeIdentities
-    with BeforeAndAfterEach {
+final class SoftBigBangControllerSpec extends AuthenticatedControllerSpec(Set("admin")) {
 
-  private val service       = mock[SoftBigBangService]
-  private val authorization = mock[Authorization]
-  private val permissions   = mock[PermissionRepository]
-  private val http          = mock[WSClient]
-  private val mailer        = mock[MailerClient]
-  private val gitCli        = mock[GitCLI]
-  private val markdown      = mock[MarkdownCLI]
-  private val person        = fakeIdentities.collectFirst { case p: Identity.Person => p }.get
-  private val token         = Token.UserToken(person.firstname, person.lastname, "ald", "ald@example.com", Set("admin"))
-  private val admin         = Permissions(Map(PermissionType.Admin -> Set.empty))
-  private val main          = CommitId("1" * 40)
-  private val preview       = CommitId("2" * 40)
-  private val moduleId      = UUID.fromString("00000000-0000-0000-0000-000000000001")
-  private val otherId       = UUID.fromString("00000000-0000-0000-0000-000000000002")
-  private val title         = "Soft Big Bang WiSe 26/27 Teil 1"
-  private val url           = "/admin/softBigBang"
-  private val mrUrl         = "https://git.example/modules/-/merge_requests/17"
-  private val body          = Json.obj(
+  private val service  = mock[SoftBigBangService]
+  private val main     = CommitId("1" * 40)
+  private val preview  = CommitId("2" * 40)
+  private val moduleId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+  private val otherId  = UUID.fromString("00000000-0000-0000-0000-000000000002")
+  private val title    = "Soft Big Bang WiSe 26/27 Teil 1"
+  private val url      = "/admin/softBigBang"
+  private val mrUrl    = "https://git.example/modules/-/merge_requests/17"
+  private val body     = Json.obj(
     "mainSha"    -> main.value,
     "previewSha" -> preview.value,
     "modules"    -> Json.arr(moduleId.toString),
@@ -74,21 +40,11 @@ final class SoftBigBangControllerSpec
   protected override def bindings: Seq[GuiceableModule] =
     Seq(
       bind[SoftBigBangService].toInstance(service),
-      bind[Authorization].toInstance(authorization),
-      bind[PermissionRepository].toInstance(permissions),
-      bind[WSClient].toInstance(http),
-      bind[MailerClient].toInstance(mailer),
-      bind[GitCLI].toInstance(gitCli),
-      bind[MarkdownCLI].toInstance(markdown),
-      bind[ClientErrorResponse].toInstance(new ClientErrorResponse(Environment.simple(mode = Mode.Prod)))
     )
 
   protected override def beforeEach(): Unit = {
     super.beforeEach()
-    reset(service, authorization, permissions)
-    when(authorization.authorize(Some("Bearer test"))).thenReturn(Future.successful(token))
-    when(authorization.authorize(None)).thenReturn(Future.failed(new IllegalArgumentException("Missing token")))
-    when(permissions.all(CampusId("ald"))).thenReturn(Future.successful(Some((person, admin))))
+    reset(service)
     when(service.create(main, preview, Set(moduleId), title, person)).thenReturn(Future.successful(mrUrl))
     when(service.changes()).thenReturn(Future.successful((main, preview, Nil)))
     when(service.title()).thenReturn(Future.successful(title))
@@ -97,25 +53,8 @@ final class SoftBigBangControllerSpec
   private def request(method: String = POST, path: String = url, json: JsValue = body) =
     route(app, FakeRequest(method, path).withHeaders(AUTHORIZATION -> "Bearer test").withJsonBody(json)).get
 
-  protected override def afterEach(): Unit = {
-    try verifyNoInteractions(http, mailer, gitCli, markdown)
-    finally super.afterEach()
-  }
-
-  test("the Play application uses mocked external clients and a JDBC URL that PostgreSQL rejects") {
+  test("the publication service is mocked") {
     assert(app.injector.instanceOf[SoftBigBangService] eq service)
-    assert(app.injector.instanceOf[Authorization] eq authorization)
-    assert(app.injector.instanceOf[PermissionRepository] eq permissions)
-    assert(app.injector.instanceOf[WSClient] eq http)
-    assert(app.injector.instanceOf[MailerClient] eq mailer)
-    assert(app.injector.instanceOf[GitCLI] eq gitCli)
-    assert(app.injector.instanceOf[MarkdownCLI] eq markdown)
-    val configuration = app.configuration
-    configuration.get[String]("slick.dbs.default.db.url") shouldBe "jdbc:disabled:tests"
-    new org.postgresql.Driver().acceptsURL(configuration.get[String]("slick.dbs.default.db.url")) shouldBe false
-    configuration.get[String]("slick.dbs.default.db.connectionPool") shouldBe "disabled"
-    configuration.get[Boolean]("play.evolutions.db.default.enabled") shouldBe false
-    configuration.get[Boolean]("play.evolutions.db.default.autoApply") shouldBe false
   }
 
   for (method, path) <- Seq((GET, url), (GET, s"$url/title"), (POST, url)) do {

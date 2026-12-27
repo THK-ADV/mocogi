@@ -5,9 +5,8 @@ import java.util.UUID
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatest.EitherValues
 import parsing.metadata.ModuleTaughtWithParser.parser
-import parsing.ParserSpecHelper
 
-final class ModuleTaughtWithParserSpec extends AnyWordSpec with ParserSpecHelper with EitherValues {
+final class ModuleTaughtWithParserSpec extends AnyWordSpec with EitherValues {
 
   "A Taught with Parser" should {
     "parse a single module which is taught with" in {

@@ -2,13 +2,12 @@ package controllers
 
 import models.core.Identity
 import models.EmploymentType.Unknown
+import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import play.api.libs.json.JsArray
-import play.api.libs.json.JsBoolean
-import play.api.libs.json.JsString
+import play.api.libs.json.Json
 
-final class IdentityFormatSpec extends AnyWordSpec {
-  "A Person Format Spec" should {
+final class IdentityFormatSpec extends AnyWordSpec with Matchers {
+  "Identity.writes" should {
     "serialize a student" in {
       val student = Identity.Person(
         "1",
@@ -22,42 +21,28 @@ final class IdentityFormatSpec extends AnyWordSpec {
         Unknown,
         None,
       )
-      val studentJson = Identity.writes.writes(student)
-      assert((studentJson \ "id").get == JsString("1"))
-      assert((studentJson \ "lastname").get == JsString("lastname"))
-      assert((studentJson \ "firstname").get == JsString("firstname"))
-      assert((studentJson \ "title").get == JsString("title"))
-      assert(
-        (studentJson \ "faculties").get == JsArray(student.faculties.map(JsString.apply))
+      Identity.writes.writes(student) shouldBe Json.obj(
+        "id"             -> "1",
+        "lastname"       -> "lastname",
+        "firstname"      -> "firstname",
+        "title"          -> "title",
+        "faculties"      -> Json.arr("f1"),
+        "abbreviation"   -> "p1",
+        "campusId"       -> "id",
+        "isActive"       -> true,
+        "employmentType" -> "unknown",
+        "kind"           -> "person"
       )
-      assert((studentJson \ "abbreviation").get == JsString("p1"))
-      assert((studentJson \ "campusId").get == JsString("id"))
-      assert((studentJson \ "isActive").get == JsBoolean(true))
-      assert((studentJson \ "employmentType").get == JsString("unknown"))
-      assert((studentJson \ "websiteUrl").isEmpty)
-      assert((studentJson \ "kind").get == JsString(Identity.PersonKind))
     }
 
     "serialize an unknown entry" in {
-      val unknown = Identity.Unknown(
-        "1",
-        "unknown user"
-      )
-      val unknownJson = Identity.writes.writes(unknown)
-      assert((unknownJson \ "id").get == JsString("1"))
-      assert((unknownJson \ "label").get == JsString("unknown user"))
-      assert((unknownJson \ "kind").get == JsString(Identity.UnknownKind))
+      Identity.writes.writes(Identity.Unknown("1", "unknown user")) shouldBe
+        Json.obj("id" -> "1", "label" -> "unknown user", "kind" -> "unknown")
     }
 
     "serialize a group" in {
-      val group = Identity.Group(
-        "1",
-        "group user"
-      )
-      val groupJson = Identity.writes.writes(group)
-      assert((groupJson \ "id").get == JsString("1"))
-      assert((groupJson \ "label").get == JsString("group user"))
-      assert((groupJson \ "kind").get == JsString(Identity.GroupKind))
+      Identity.writes.writes(Identity.Group("1", "group user")) shouldBe
+        Json.obj("id" -> "1", "label" -> "group user", "kind" -> "group")
     }
   }
 }

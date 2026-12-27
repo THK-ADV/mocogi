@@ -1,7 +1,5 @@
 package database
 
-import scala.concurrent.ExecutionContext
-import scala.concurrent.Future
 import scala.util.Using
 
 import com.typesafe.config.Config
@@ -33,11 +31,6 @@ object TestDb {
   lazy val jdbcUrl: String      = productionCopyUrl.getOrElse(EmbeddedDb.start())
   val dbUser: String            = sys.env.getOrElse("TEST_DB_USER", "postgres")
   val dbPass: String            = sys.env.getOrElse("TEST_DB_PASSWORD", "")
-
-  implicit val executionContext: ExecutionContext = ExecutionContext.global
-
-  private val startLock = new Object
-  private var started   = false
 
   lazy val dataSource: HikariDataSource = {
     val ds = new HikariDataSource()
@@ -72,17 +65,12 @@ object TestDb {
   }
 
   /** Verifies connectivity once per JVM. */
-  def start(): Unit =
-    startLock.synchronized {
-      if (!started) {
-        Using.resource(dataSource.getConnection)(c =>
-          Using.resource(c.createStatement())(_.executeQuery("SELECT 1").next())
-        )
-        started = true
-      }
-    }
+  def start(): Unit = checkConnection
 
-  def run[R](action: DBIO[R]): Future[R] = db.run(action)
+  private lazy val checkConnection: Unit =
+    Using.resource(dataSource.getConnection)(c =>
+      Using.resource(c.createStatement())(_.executeQuery("SELECT 1").next())
+    )
 
   def runSync[R](action: DBIO[R]): R = {
     import scala.concurrent.duration.*

@@ -4,12 +4,11 @@ import java.util.Locale
 import java.util.UUID
 
 import cats.data.NonEmptyList
+import helper.FakeModule.protocol
 import models.*
-import models.core.ExamPhases.ExamPhase
 import models.core.IDLabel
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import parsing.types.ModuleContent
 import play.api.i18n.DefaultMessagesApi
 import play.api.i18n.Lang
 import service.artifact.modulecatalog.ModuleCatalogGenericModuleOccurrence
@@ -48,43 +47,6 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       )
     )
   )
-
-  private def emptyContent: ModuleContent = ModuleContent("", "", "", "", "")
-
-  private def protocol(
-      id: UUID,
-      title: String,
-      moduleType: String = "module",
-      mandatory: List[ModulePOMandatoryProtocol]
-  ): ModuleProtocol =
-    ModuleProtocol(
-      Some(id),
-      MetadataProtocol(
-        title,
-        title.take(3).toUpperCase,
-        moduleType,
-        5.0,
-        "de",
-        1,
-        "ws",
-        ModuleWorkload(0, 0, 0, 0, 0, 0),
-        "active",
-        "gm",
-        None,
-        None,
-        NonEmptyList.one("nn"),
-        NonEmptyList.one("nn"),
-        ModuleAssessmentMethodsProtocol(List(ModuleAssessmentMethodEntryProtocol("exam", None, Nil))),
-        Examiner.NN,
-        NonEmptyList.one(ExamPhase.none.id),
-        ModulePrerequisitesProtocol(None, None),
-        ModulePOProtocol(mandatory, Nil),
-        None,
-        None
-      ),
-      emptyContent,
-      emptyContent
-    )
 
   private def render(
       modules: Vector[ModuleProtocol],
@@ -126,7 +88,7 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       )
 
       output should include("Ambiguous Module")
-      (output should not).include("3 & 4 & 5")
+      output should include("\\textbf{CP} & 5 \\\\")
       warnings.map(_.code) should not contain "multiple_recommended_semesters"
     }
 
@@ -193,10 +155,15 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
         specializations = List(IDLabel("po1_spec", "Data", "Data"))
       )
 
-      output should include("Basisstudium")
-      output should include("Schwerpunkt Data")
-      output should include("Base Module")
-      output should include("Specialization Module")
+      val fullTime            = output.take(output.indexOf("\\section{Alternativer Studienverlaufsplan}"))
+      val specializationStart = fullTime.indexOf("\\subsection*{Schwerpunkt Data}")
+      val baseTable           = fullTime.take(specializationStart)
+      val specializationTable = fullTime.drop(specializationStart)
+      baseTable should include("\\subsection*{Basisstudium}")
+      baseTable should include("Base Module")
+      (baseTable should not).include("Specialization Module")
+      specializationTable should include("Specialization Module")
+      (specializationTable should not).include("Base Module")
     }
 
     "keep duplicate generic rows when grouping into manual sections" in {
@@ -228,9 +195,14 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
 
       val (output, warnings) = render(Vector(module))
 
-      output should include("Studienverlaufsplan")
-      output should include("Alternativer Studienverlaufsplan")
-      output should include("Part Time Module")
+      val alternativeStart = output.indexOf("\\section{Alternativer Studienverlaufsplan}")
+      val fullTime         = output.take(alternativeStart)
+      val partTime         = output.drop(alternativeStart)
+      fullTime should include("\\section{Studienverlaufsplan}")
+      fullTime should include("\\textbf{CP} & 1 \\\\")
+      fullTime should include("Part Time Module")
+      partTime should include("\\textbf{CP} & 4 \\\\")
+      partTime should include("Part Time Module")
       warnings.map(_.code) should not contain "missing_recommended_semester_part_time"
     }
 
