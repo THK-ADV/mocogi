@@ -27,7 +27,10 @@ final class GitCLI @Inject() (config: GitCliConfig, repositoryConfig: GitReposit
 
   val previewBranch: Branch = repositoryConfig.previewBranch
 
-  /** Keeps the checkout stable from the start of the update until all module files have been read. */
+  /** Guards the files of the checkout. Updates are serialized by `this`, so that readers don't wait for the network. */
+  private val checkout = new Object
+
+  /** Allows no other update until all module files have been read, so that they belong to the same revision. */
   def getAllModulesFromPreview(): Try[(Vector[(ParsingError, String)], Vector[(ModuleProtocol, LocalDate)])] =
     Try(synchronized {
       if updatePreviewBranch() != 0 then
@@ -51,7 +54,7 @@ final class GitCLI @Inject() (config: GitCliConfig, repositoryConfig: GitReposit
    */
   def getFromPreview(module: UUID): Try[MetadataProtocol] =
     for {
-      fileContent <- Try(synchronized(Files.readString(config.modulesDir.resolve(s"$module.md"))))
+      fileContent <- Try(checkout.synchronized(Files.readString(config.modulesDir.resolve(s"$module.md"))))
       (_, module) <- RawModuleParser.metadataParser.parse(fileContent)._1.toTry
     } yield module
 
@@ -60,8 +63,9 @@ final class GitCLI @Inject() (config: GitCliConfig, repositoryConfig: GitReposit
     synchronized {
       def git(args: String*) = Process("git" +: args, config.modulesDir.toFile)
       val branch             = previewBranch.value
-      val update             =
-        git("fetch", "origin", branch) #&& git("switch", branch) #&& git("reset", "--hard", s"origin/$branch")
-      update.!(ProcessLogger(logger.debug(_)))
+      val log                = ProcessLogger(logger.debug(_))
+      val fetched            = git("fetch", "origin", branch).!(log)
+      if fetched != 0 then fetched
+      else checkout.synchronized((git("switch", branch) #&& git("reset", "--hard", s"origin/$branch")).!(log))
     }
 }
