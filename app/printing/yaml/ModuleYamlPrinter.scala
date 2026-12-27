@@ -12,8 +12,7 @@ import printer.PrintingError
 
 @Singleton
 final class ModuleYamlPrinter @Inject() (
-    private val metadataProtocolPrinter: MetadataYamlPrinter,
-    private val contentPrinter: ContentMarkdownPrinter
+    private val metadataProtocolPrinter: MetadataYamlPrinter
 ) {
 
   def print(moduleId: UUID, protocol: ModuleProtocol): Either[PrintingError, String] =
@@ -25,6 +24,6 @@ final class ModuleYamlPrinter @Inject() (
     metadataProtocolPrinter
       .printer(VersionScheme.default)
       .skip(newline)
-      .zip(contentPrinter.printer())
+      .zip(ContentMarkdownPrinter.printer)
       .contraMapSuccess(a => ((a._1, a._2.metadata), (a._2.deContent, a._2.enContent)))
 }

@@ -72,16 +72,6 @@ final class LocalizedStrings(messages: MessagesApi)(using lang: Lang) {
 
   def particularitiesModuleCatalogLabel = messages("latex.module_catalog.content.particularities")
 
-  def learningOutcomeMarkdownLabel = messages("markdown.content.learning_outcome")
-
-  def moduleContentMarkdownLabel = messages("markdown.content.module")
-
-  def teachingAndLearningMethodsMarkdownLabel = messages("markdown.content.teaching_methods")
-
-  def recommendedReadingMarkdownLabel = messages("markdown.content.reading")
-
-  def particularitiesMarkdownLabel = messages("markdown.content.particularities")
-
   def label(l: Label): String = if isGerman then l.deLabel else l.enLabel
 
   def label(l: Option[Label]): String = l.fold("???")(label)
