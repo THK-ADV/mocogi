@@ -1,14 +1,14 @@
 package controllers
 
 import javax.inject.Inject
-import javax.inject.Named
 import javax.inject.Singleton
 
-import scala.collection.parallel.CollectionConverters.seqIsParallelizable
 import scala.concurrent.duration.*
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.util.control.NonFatal
+import scala.util.Failure
+import scala.util.Success
 
 import auth.AuthorizationAction
 import controllers.actions.UserResolveAction
@@ -16,13 +16,11 @@ import database.repo.PermissionRepository
 import git.api.GitCommitService
 import git.api.GitFileService
 import git.api.GitRepositoryService
-import git.publisher.ModulePublisher
 import git.GitRepositoryConfig
 import git.ModuleFile
 import logging.errorC
 import logging.infoC
 import logging.CorrelationId
-import org.apache.pekko.actor.ActorRef
 import permission.AdminCheck
 import play.api.cache.Cached
 import play.api.libs.json.JsNull
@@ -31,6 +29,7 @@ import play.api.mvc.AbstractController
 import play.api.mvc.ControllerComponents
 import play.api.Logging
 import security.ClientErrorResponse
+import service.ModuleImportService
 
 @Singleton
 final class GitController @Inject() (
@@ -38,7 +37,7 @@ final class GitController @Inject() (
     downloadService: GitFileService,
     gitRepositoryApiService: GitRepositoryService,
     gitCommitService: GitCommitService,
-    @Named("ModulePublisher") modulePublisher: ActorRef,
+    importService: ModuleImportService,
     auth: AuthorizationAction,
     repositoryConfig: GitRepositoryConfig,
     cached: Cached,
@@ -60,39 +59,30 @@ final class GitController @Inject() (
       )
     }
 
+  /** Acknowledges the downloads while validation and database import continue in the background. */
   def updateModuleFiles() =
     auth.andThen(resolveUser).andThen(isAdmin).async { _ =>
       given CorrelationId = CorrelationId.random()
       (for {
         paths   <- gitRepositoryApiService.listModuleFiles(repositoryConfig.mainBranch)
-        modules <- Future.sequence(
-          paths.par.collect {
-            case path if path.isModule(using repositoryConfig) =>
-              downloadService
-                .download(path, repositoryConfig.mainBranch)
-                .flatMap {
-                  case Some((content, Some(commit))) =>
-                    gitCommitService.getCommitDate(commit.value).map(d => Some(content, d))
-                  case _ => Future.successful(None)
-                }
-                .collect {
-                  case Some((content, lastModified)) =>
-                    val moduleId = path.moduleId(using repositoryConfig)
-                    assume(moduleId.isDefined, s"expected module id for ${path.value}")
-                    (
-                      ModuleFile(
-                        path,
-                        path.moduleId(using repositoryConfig).get,
-                        lastModified
-                      ),
-                      content
-                    )
-                }
-          }.toList
-        )
+        modules <- Future.traverse(paths.filter(_.isModule(using repositoryConfig))) { path =>
+          for {
+            (content, commit) <- downloadService.download(path, repositoryConfig.mainBranch).collect {
+              case Some((content, Some(commit))) => (content, commit)
+            }
+            lastModified <- gitCommitService.getCommitDate(commit.value)
+          } yield {
+            val moduleId = path
+              .moduleId(using repositoryConfig)
+              .getOrElse(throw AssertionError(s"expected module id for ${path.value}"))
+            ModuleFile(path, moduleId, lastModified) -> content
+          }
+        }
       } yield {
-        modulePublisher ! ModulePublisher.NotifySubscribers(modules, summon[CorrelationId])
-        logger.infoC(s"admin sync module files ok paths=${paths.size} modules=${modules.size}")
+        Future.delegate(importService.importModules(modules)).onComplete {
+          case Success(_) => logger.infoC(s"admin sync module files ok paths=${paths.size} modules=${modules.size}")
+          case Failure(e) => logger.errorC("admin module import failed", e)
+        }
         NoContent
       }).recoverWith {
         case NonFatal(e) =>
