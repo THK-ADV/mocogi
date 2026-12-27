@@ -41,7 +41,6 @@ import printing.latex.studyplan.StudyPlanSnippet
 import printing.latex.MarkdownLatexPrinter
 import printing.latex.ModuleCatalogLatexPrinter
 import printing.latex.Payload
-import printing.latex.TextIntroRewriter
 import printing.latex.WordLatexPrinter
 import service.artifact.GeneratedPdf
 import service.artifact.ModulePreview
@@ -384,7 +383,6 @@ final class ModuleCatalogService @Inject() (
   def uploadIntroFile(po: String, wordPath: Path): Try[Unit] =
     WordLatexPrinter(pdfConfig.docxToLatexCommand, pdfConfig.introDir)
       .toLatex(wordPath, po)
-      .flatMap(TextIntroRewriter().rewrite)
       .map(_ => ())
 
   /** Loads the preview-backed configuration options for a PO. */

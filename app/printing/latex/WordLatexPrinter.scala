@@ -11,16 +11,26 @@ import ops.FileOps.deleteDirectory
 
 final class WordLatexPrinter(cmd: String, outputFolder: String) {
 
+  /**
+   * Converts the Word file to the introduction of the PO. The files are prepared in a temporary folder next to the
+   * target, so that a previous introduction is only replaced after the whole conversion has succeeded.
+   */
   def toLatex(wordPath: Path, po: String): Try[Path] =
     Try {
-      val dir             = initFolder(po)
-      val dest            = dir.resolve(s"$po.tex")
-      val (exitCode, out) = execCmd(dir, wordPath, dest)
-      if exitCode == 0 then dest
-      else {
-        dir.deleteDirectory()
-        throw new Exception(s"failed to covert word to latex: ${out.toString()}")
-      }
+      val root   = Paths.get(outputFolder).toAbsolutePath.normalize()
+      val target = root.resolve(po).normalize()
+      require(target.getParent == root, s"invalid po: $po")
+
+      val tmp = Files.createTempDirectory(root, "intro-")
+      try {
+        val dir             = Files.createDirectory(tmp.resolve("new"))
+        val dest            = dir.resolve(s"$po.tex")
+        val (exitCode, out) = execCmd(dir, wordPath, dest)
+        if exitCode != 0 then throw new Exception(s"failed to covert word to latex: ${out.toString()}")
+        val texFile = TextIntroRewriter().rewrite(dest).get
+        if Files.exists(target) then Files.move(target, tmp.resolve("old"))
+        Files.move(dir, target).resolve(texFile.getFileName)
+      } finally tmp.deleteDirectory()
     }
 
   private def execCmd(ctx: Path, src: Path, dest: Path): (Int, StringBuilder) = {
@@ -28,11 +38,5 @@ final class WordLatexPrinter(cmd: String, outputFolder: String) {
     val out     = new StringBuilder()
     val pLogger = ProcessLogger(s => out.append(s))
     (process ! pLogger, out)
-  }
-
-  private def initFolder(filename: String): Path = {
-    val dir = Paths.get(outputFolder).resolve(filename)
-    if Files.isDirectory(dir) then dir.deleteDirectory()
-    Files.createDirectory(dir)
   }
 }
