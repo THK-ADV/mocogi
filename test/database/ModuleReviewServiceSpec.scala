@@ -48,6 +48,7 @@ final class ModuleReviewServiceSpec extends AnyFunSuite with Matchers with Befor
   private val mr       = MergeRequestId(2)
   private val reviewer =
     Identity.Person("review-spec", "L", "F", "", Nil, "rs", Some("rs"), true, EmploymentType.Unknown, None)
+  private val otherReviewer = reviewer.copy(id = "review-spec-other")
 
   override def beforeAll(): Unit = TestDb.start()
 
@@ -109,6 +110,11 @@ final class ModuleReviewServiceSpec extends AnyFunSuite with Matchers with Befor
     def statuses: Map[UUID, ModuleReviewStatus] =
       await(reviews.getAtomicByModule(moduleId)).map(r => r.id -> r.status).toMap
 
+    /** Who decided on the review, when and why */
+    def decision(id: UUID) =
+      await(reviews.getAtomicByModule(moduleId))
+        .collectFirst { case r if r.id == id => (r.respondedBy.map(_.id), r.respondedAt, r.comment) }
+
     def mergeRequestStatus: Option[MergeRequestStatus] = await(drafts.getByModule(moduleId)).mergeRequestStatus
 
     def mayDecide(approve: Boolean, ids: UUID*): Boolean = await(service.canDecide(ids.toList, reviewer.id, approve))
@@ -129,7 +135,8 @@ final class ModuleReviewServiceSpec extends AnyFunSuite with Matchers with Befor
       TestDb.runSync(
         DBIO.seq(
           sqlu"""INSERT INTO core.identity (id, title, is_active, kind, lastname, firstname, abbreviation, campus_id, employment_type)
-                 VALUES (${reviewer.id}, '', true, 'person', 'L', 'F', 'rs', 'rs', 'unknown')""",
+                 VALUES (${reviewer.id}, '', true, 'person', 'L', 'F', 'rs', 'rs', 'unknown'),
+                        (${otherReviewer.id}, '', true, 'person', 'L', 'F', 'rs', 'rs2', 'unknown')""",
           sqlu"""INSERT INTO core.study_program_person (person, study_program, role)
                  VALUES (${reviewer.id}, $studyProgram, 'pav'), (${reviewer.id}, $studyProgram, 'sgl')"""
         )
@@ -170,7 +177,7 @@ final class ModuleReviewServiceSpec extends AnyFunSuite with Matchers with Befor
           sqlu"DELETE FROM modules.module_review WHERE module_draft = ${moduleId.toString}::uuid",
           sqlu"DELETE FROM modules.module_draft WHERE module = ${moduleId.toString}::uuid",
           sqlu"DELETE FROM core.study_program_person WHERE person = ${reviewer.id}",
-          sqlu"DELETE FROM core.identity WHERE id = ${reviewer.id}"
+          sqlu"DELETE FROM core.identity WHERE id IN (${reviewer.id}, ${otherReviewer.id})"
         )
       )
   }
@@ -222,11 +229,13 @@ final class ModuleReviewServiceSpec extends AnyFunSuite with Matchers with Befor
     }
   }
 
-  test("a failed close of the merge request can be retried, but the rejected review can not be approved") {
+  test("a failed close of the merge request can be retried without changing the rejection, which can not be approved") {
     withReviews { f =>
       f.gitlab.failing = Set("close")
       a[GitApiException] should be thrownBy await(f.update(approve = false, f.pav))
       f.offered shouldBe Set(f.pav)
+      val rejection = f.decision(f.pav)
+      rejection.flatMap(_._1) shouldBe Some(reviewer.id)
 
       f.gitlab.failing = Set.empty
       f.mayDecide(approve = true, f.pav) shouldBe false
@@ -235,7 +244,8 @@ final class ModuleReviewServiceSpec extends AnyFunSuite with Matchers with Befor
       f.statuses shouldBe Map(f.pav -> Rejected, f.sgl -> Pending)
 
       f.mayDecide(approve = false, f.pav) shouldBe true
-      await(f.update(approve = false, f.pav))
+      await(f.service.update(List(f.pav), otherReviewer, approve = false, Some("other comment")))
+      f.decision(f.pav) shouldBe rejection
       f.mergeRequestStatus shouldBe Some(MergeRequestStatus.Closed)
       f.offered shouldBe Set.empty
       f.gitlab.count("approve") shouldBe 0

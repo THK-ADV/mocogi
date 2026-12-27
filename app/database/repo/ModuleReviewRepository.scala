@@ -58,15 +58,17 @@ final class ModuleReviewRepository @Inject() (
 
   /**
    * Stores the decision for all reviews, or fails without changes if one of them has the opposite decision. Repeating
-   * a decision is allowed, so that a failed update of the merge request can be retried.
+   * a decision is allowed, so that a failed update of the merge request can be retried, and keeps the first one.
    */
   def update(ids: List[UUID], status: ModuleReviewStatus, comment: Option[String], person: String): Future[Unit] = {
-    val update = tableQuery
-      .filter(r => r.id.inSet(ids) && (r.isPending || r.status === status))
+    val reviews = tableQuery.filter(_.id.inSet(ids))
+    val update  = reviews
+      .filter(_.isPending)
       .map(a => (a.status, a.comment, a.respondedBy, a.respondedAt))
       .update((status, comment, Some(person), Some(LocalDateTime.now)))
-      .flatMap { updated =>
-        if updated == ids.distinct.size then DBIO.successful(())
+      .andThen(reviews.filter(_.status === status).length.result)
+      .flatMap { decided =>
+        if decided == ids.distinct.size then DBIO.successful(())
         else DBIO.failed(new Exception(s"reviews ($ids) can not be ${status.id}, some are missing or already decided"))
       }
     db.run(update.transactionally)
