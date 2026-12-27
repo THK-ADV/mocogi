@@ -109,7 +109,7 @@ final class SchedulePlanDraftRepository @Inject() (
       _  <- ensureActiveScheduleDraft(planDraft)
       _  <- scheduleDrafts ++= dbEntries
       _  <- touch(planDraft)
-      xs <- sql"select schedule.get_schedule_entry_drafts(${dbEntries.map(_.id)})".as[String].head
+      xs <- sql"select schedule.get_schedule_entries_by_id(${dbEntries.map(_.id)}, true)".as[String].head
     } yield xs
     db.run(query.transactionally)
   }
@@ -128,7 +128,7 @@ final class SchedulePlanDraftRepository @Inject() (
         .update((p.course, p.courseType, p.rooms, p.lecturer, p.start, p.end, p.po))
       _  <- requireUpdated(count, "failed to update schedule entry draft")
       _  <- touch(planDraftId)
-      xs <- sql"select schedule.get_schedule_entry_drafts(${List(entryId)})".as[String].head
+      xs <- sql"select schedule.get_schedule_entries_by_id(${List(entryId)}, true)".as[String].head
     } yield xs
     db.run(query.transactionally)
   }
@@ -194,7 +194,7 @@ final class SchedulePlanDraftRepository @Inject() (
         if counts.sum == updated.size then DBIO.unit
         else DBIO.failed(new IllegalStateException("not all schedule entry drafts in series were updated"))
       _  <- touch(planDraftId)
-      xs <- sql"select schedule.get_schedule_entry_drafts(${updated.map(_.id).toList})".as[String].head
+      xs <- sql"select schedule.get_schedule_entries_by_id(${updated.map(_.id).toList}, true)".as[String].head
     } yield xs
 
     db.run(query.transactionally)

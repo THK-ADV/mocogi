@@ -128,6 +128,24 @@ final class MergeCoursesSpec extends CourseFixtures {
     bookingCourse shouldBe target.toString
   }
 
+  test("merging live entries leaves drafts with the same ids and other start times untouched") {
+    val result = rollback(for {
+      _      <- fixtures
+      _      <- entry(id(11), target, series(8), 9, 11, Nil, List("draft"), plan = Some(plan2))
+      _      <- entry(id(12), target, series(9), 14, 16, Nil, plan = Some(plan2))
+      _      <- entry(id(12), target, series(9), 14, 16, Nil)
+      _      <- merge
+      drafts <- rows("schedule.schedule_entry_draft", coinciding)
+      live   <- rows("schedule.schedule_entry", List(id(12)))
+    } yield (drafts, live))
+
+    result._1 shouldBe Map(
+      id(11) -> (target, Json.arr("draft"), Json.arr()),
+      id(12) -> (target, Json.arr(), Json.arr())
+    )
+    result._2.keySet shouldBe Set(id(12))
+  }
+
   test("merging coinciding entries again rewrites nothing") {
     val (before, after) = rollback(for {
       _      <- fixtures

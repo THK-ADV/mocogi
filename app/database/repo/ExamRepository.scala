@@ -139,7 +139,7 @@ final class ExamRepository @Inject() (
   private def assignable(modules: Set[UUID]): DBIO[Unit] =
     for {
       _     <- lockModules(_.id.inSet(modules))
-      valid <- TableQuery[ModuleTable].filter(m => m.id.inSet(modules) && m.hasOwnExams).map(_.id).result
+      valid <- TableQuery[ModuleTable].filter(m => m.id.inSet(modules) && m.hasOwnExamsAndCourses).map(_.id).result
       invalid = modules -- valid
       _ <-
         if invalid.isEmpty then DBIO.unit
