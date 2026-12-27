@@ -58,6 +58,13 @@ object TestDb {
     )
   }
 
+  lazy val hasDraftEvolution20: Boolean = runSync(
+    sql"""SELECT NOT EXISTS (
+            SELECT FROM information_schema.columns
+            WHERE table_schema = 'modules' AND table_name = 'module_draft' AND column_name = 'module_json_validated'
+          )""".as[Boolean].head
+  )
+
   /** Provides [[db]] to repositories. */
   lazy val databaseConfigProvider: DatabaseConfigProvider = new DatabaseConfigProvider {
     private val databaseConfig = new DatabaseConfig[MyPostgresProfile.type] {

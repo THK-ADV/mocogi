@@ -3,36 +3,21 @@ package models
 import models.core.IDLabel
 import play.api.libs.json.Writes
 
-sealed trait ModuleReviewStatus extends IDLabel {
-  def isRejected = this == ModuleReviewStatus.Rejected
+enum ModuleReviewStatus(val id: String, val deLabel: String, val enLabel: String) extends IDLabel {
+  case Approved extends ModuleReviewStatus("approved", "Genehmigt", "Approved")
+  case Rejected extends ModuleReviewStatus("rejected", "Abgelehnt", "Rejected")
+  case Pending  extends ModuleReviewStatus("pending", "Ausstehend", "Pending")
+
+  def isRejected = this == Rejected
 }
 
 object ModuleReviewStatus {
-
-  implicit def writes: Writes[ModuleReviewStatus] = Writes.of[IDLabel].contramap(identity)
-
-  case object Approved extends ModuleReviewStatus {
-    override def id: String = "approved"
-    override def deLabel    = "Genehmigt"
-    override def enLabel    = "Approved"
-  }
-
-  case object Rejected extends ModuleReviewStatus {
-    override def id: String = "rejected"
-    override def deLabel    = "Abgelehnt"
-    override def enLabel    = "Rejected"
-  }
-
-  case object Pending extends ModuleReviewStatus {
-    override def id: String = "pending"
-    override def deLabel    = "Ausstehend"
-    override def enLabel    = "Pending"
-  }
-
   def apply(id: String): ModuleReviewStatus =
     id match {
-      case "approved" => Approved
-      case "rejected" => Rejected
-      case "pending"  => Pending
+      case Approved.id => Approved
+      case Rejected.id => Rejected
+      case Pending.id  => Pending
     }
+
+  implicit def writes: Writes[ModuleReviewStatus] = Writes.of[IDLabel].contramap(identity)
 }

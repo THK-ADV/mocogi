@@ -16,18 +16,10 @@ import slick.jdbc.PostgresProfile.api.*
 
 object ModuleDraftTable {
   given BaseColumnType[Set[String]] =
-    MappedColumnType
-      .base[Set[String], String](
-        xs => if (xs.isEmpty) "" else xs.mkString(","),
-        s => {
-          if (s.isEmpty) Set.empty
-          else
-            s.split(",").foldLeft(Set.empty[String]) {
-              case (acc, s) =>
-                acc.+(s)
-            }
-        }
-      )
+    MappedColumnType.base[Set[String], String](
+      _.mkString(","),
+      s => if s.isEmpty then Set.empty else s.split(",").toSet
+    )
 }
 
 private[database] final class ModuleDraftTable(tag: Tag)
@@ -69,6 +61,12 @@ private[database] final class ModuleDraftTable(tag: Tag)
       _.id
     )
 
+  private def mergeRequest =
+    (mergeRequestId, mergeRequestStatus) <> (
+      (id, status) => id.zip(status),
+      (request: Option[(MergeRequestId, MergeRequestStatus)]) => Some(request.unzip)
+    )
+
   override def * =
     (
       module,
@@ -82,97 +80,7 @@ private[database] final class ModuleDraftTable(tag: Tag)
       keysToBeReviewed,
       modifiedKeys,
       lastCommit,
-      mergeRequestId,
-      mergeRequestStatus,
+      mergeRequest,
       lastModified
-    ) <> (mapRow, unmapRow)
-
-  def mapRow: (
-      (
-          UUID,
-          String,
-          String,
-          String,
-          Branch,
-          ModuleDraftSource,
-          JsValue,
-          Print,
-          Set[String],
-          Set[String],
-          Option[CommitId],
-          Option[MergeRequestId],
-          Option[MergeRequestStatus],
-          LocalDateTime
-      )
-  ) => ModuleDraft = {
-    case (
-          module,
-          moduleTitle,
-          moduleAbbrev,
-          author,
-          branch,
-          source,
-          moduleJson,
-          modulePrint,
-          keysToBeReviewed,
-          modifiedKeys,
-          lastCommit,
-          mergeRequestId,
-          mergeRequestStatus,
-          lastModified
-        ) =>
-      ModuleDraft(
-        module,
-        moduleTitle,
-        moduleAbbrev,
-        author,
-        branch,
-        source,
-        moduleJson,
-        modulePrint,
-        keysToBeReviewed,
-        modifiedKeys,
-        lastCommit,
-        mergeRequestId.zip(mergeRequestStatus),
-        lastModified
-      )
-  }
-
-  def unmapRow: ModuleDraft => Option[
-    (
-        UUID,
-        String,
-        String,
-        String,
-        Branch,
-        ModuleDraftSource,
-        JsValue,
-        Print,
-        Set[String],
-        Set[String],
-        Option[CommitId],
-        Option[MergeRequestId],
-        Option[MergeRequestStatus],
-        LocalDateTime
-    )
-  ] =
-    d =>
-      Option(
-        (
-          d.module,
-          d.moduleTitle,
-          d.moduleAbbrev,
-          d.author,
-          d.branch,
-          d.source,
-          d.moduleJson,
-          d.print,
-          d.keysToBeReviewed,
-          d.modifiedKeys,
-          d.lastCommit,
-          d.mergeRequest.map(_._1),
-          d.mergeRequest.map(_._2),
-          d.lastModified
-        )
-      )
+    ) <> (ModuleDraft.apply, ModuleDraft.unapply)
 }

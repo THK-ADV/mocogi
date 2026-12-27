@@ -3,26 +3,18 @@ package models
 import models.core.IDLabel
 import play.api.libs.json.Writes
 
-sealed trait UniversityRole extends IDLabel {
+enum UniversityRole(val id: String, val deLabel: String, val enLabel: String) extends IDLabel {
+  case SGL extends UniversityRole("sgl", "Studiengangsleitung", "Program Director")
+  case PAV extends UniversityRole("pav", "Prüfungsausschussvorsitz", "Exam Director")
+
   override def toString = id
 }
 
 object UniversityRole {
-  case object SGL extends UniversityRole {
-    override def id: String      = "sgl"
-    override def deLabel: String = "Studiengangsleitung"
-    override def enLabel: String = "Program Director"
-  }
-  case object PAV extends UniversityRole {
-    override def id: String      = "pav"
-    override def deLabel: String = "Prüfungsausschussvorsitz"
-    override def enLabel: String = "Exam Director"
-  }
-
   def apply(id: String): UniversityRole =
     id.toLowerCase match {
-      case "sgl" => SGL
-      case "pav" => PAV
+      case SGL.id => SGL
+      case PAV.id => PAV
     }
 
   implicit def writes: Writes[UniversityRole] = Writes.of[IDLabel].contramap(identity)

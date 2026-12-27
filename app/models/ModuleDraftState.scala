@@ -3,53 +3,19 @@ package models
 import models.core.IDLabel
 import play.api.libs.json.Writes
 
-sealed trait ModuleDraftState extends IDLabel
-
-// changes to ModuleDraftStates have to be synchronized with the "get_modules_for_user" function in functions.sql
+/** Keep the states in sync with `get_modules_for_user` in functions.sql. */
+enum ModuleDraftState(val id: String, val deLabel: String, val enLabel: String) extends IDLabel {
+  case Published      extends ModuleDraftState("published", "Veröffentlicht", "Published")
+  case ValidForReview extends ModuleDraftState("valid_for_review", "Bereit zum Review", "Valid for review")
+  case ValidForPublication
+      extends ModuleDraftState("valid_for_publication", "Bereit zur Veröffentlichung", "Valid for publication")
+  case WaitingForChanges extends ModuleDraftState("waiting_for_changes", "Warte auf Änderungen", "Waiting for changes")
+  case WaitingForReview  extends ModuleDraftState("waiting_for_review", "Warte auf Review", "Waiting for review")
+  case WaitingForPublication
+      extends ModuleDraftState("waiting_for_publication", "Warte auf Veröffentlichung", "Waiting for publication")
+  case Unknown extends ModuleDraftState("unknown", "Unbekannt", "Unknown")
+}
 
 object ModuleDraftState {
-
   implicit def writes: Writes[ModuleDraftState] = Writes.of[IDLabel].contramap(identity)
-
-  case object Published extends ModuleDraftState {
-    override def id: String      = "published"
-    override def deLabel: String = "Veröffentlicht"
-    override def enLabel: String = "Published"
-  }
-
-  case object ValidForReview extends ModuleDraftState {
-    override def id: String      = "valid_for_review"
-    override def deLabel: String = "Bereit zum Review"
-    override def enLabel: String = "Valid for review"
-  }
-
-  case object ValidForPublication extends ModuleDraftState {
-    override def id: String      = "valid_for_publication"
-    override def deLabel: String = "Bereit zur Veröffentlichung"
-    override def enLabel: String = "Valid for publication"
-  }
-
-  case object WaitingForChanges extends ModuleDraftState {
-    override def id: String      = "waiting_for_changes"
-    override def deLabel: String = "Warte auf Änderungen"
-    override def enLabel: String = "Waiting for changes"
-  }
-
-  case object WaitingForReview extends ModuleDraftState {
-    override def id: String      = "waiting_for_review"
-    override def deLabel: String = "Warte auf Review"
-    override def enLabel: String = "Waiting for review"
-  }
-
-  case object WaitingForPublication extends ModuleDraftState {
-    override def id: String      = "waiting_for_publication"
-    override def deLabel: String = "Warte auf Veröffentlichung"
-    override def enLabel: String = "Waiting for publication"
-  }
-
-  case object Unknown extends ModuleDraftState {
-    override def id: String      = "unknown"
-    override def deLabel: String = "Unbekannt"
-    override def enLabel: String = "Unknown"
-  }
 }
