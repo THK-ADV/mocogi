@@ -35,16 +35,9 @@ final class ModuleDraftRepositorySpec extends AnyFunSuite with Matchers with Bef
 
   override def beforeAll(): Unit = TestDb.start()
 
-  private lazy val migrated = TestDb.runSync(
-    sql"""SELECT NOT EXISTS (
-            SELECT FROM information_schema.columns
-            WHERE table_schema = 'modules' AND table_name = 'module_draft' AND column_name = 'module_json_validated'
-          )""".as[Boolean].head
-  )
-
   /** Runs `test` on a committed draft with an open merge request and deletes the draft afterwards. */
   private def withDraft(test: => Unit): Unit = {
-    assume(migrated, "the test database lacks evolution 20")
+    assume(TestDb.hasDraftEvolution20, "the test database lacks evolution 20")
     val author = TestDb.runSync(sql"SELECT id FROM core.identity ORDER BY id LIMIT 1".as[String].head)
     await(
       repository.create(
