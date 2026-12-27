@@ -234,6 +234,32 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       warnings.map(_.code) should not contain "missing_recommended_semester_part_time"
     }
 
+    "omit an empty alternative plan in publications while keeping its warnings" in {
+      val module = protocol(
+        module1,
+        "Full Time Only",
+        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None))
+      )
+
+      val (output, warnings) = render(Vector(module), isPreview = false)
+
+      output should include("Full Time Only")
+      (output should not).include("Alternativer Studienverlaufsplan")
+      (output should not).include("\\begin{landscape}")
+      warnings.map(_.code) should contain("missing_recommended_semester_part_time")
+    }
+
+    "omit headings and page breaks when neither published plan has an assigned module" in {
+      val module =
+        protocol(module1, "Unassigned", mandatory = List(ModulePOMandatoryProtocol(currentPO, None, Nil, None)))
+
+      val (output, warnings) = render(Vector(module), isPreview = false)
+
+      output shouldBe empty
+      (warnings.map(_.code) should contain)
+        .allOf("missing_recommended_semester", "missing_recommended_semester_part_time")
+    }
+
     "warn when part-time recommended semester is missing" in {
       val module = protocol(
         module1,

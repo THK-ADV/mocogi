@@ -8,7 +8,6 @@ import models.MetadataProtocol
 import models.ModulePOMandatoryProtocol
 import play.api.i18n.Lang
 import play.api.i18n.MessagesApi
-import play.api.Logging
 import printing.fmtDouble
 import printing.latex.escape
 import printing.latex.snippet.LatexContentSnippet
@@ -30,8 +29,7 @@ final class StudyPlanSnippet(
     isPreview: Boolean,
     messages: MessagesApi,
     partTimeModuleDistributions: List[ModuleCatalogModuleDistribution] = Nil,
-) extends LatexContentSnippet
-    with Logging {
+) extends LatexContentSnippet {
 
   private case class StudyPlanCandidate(
       id: UUID,
@@ -60,7 +58,9 @@ final class StudyPlanSnippet(
       unassignedEntries: Vector[UnassignedStudyPlanModule],
       sections: Option[NonEmptyList[StudyPlanSection]],
       warnings: Vector[ModuleCatalogWarning]
-  )
+  ) {
+    def visible: Boolean = entries.nonEmpty || (isPreview && unassignedEntries.nonEmpty)
+  }
 
   private case class StudyPlanContext(
       partTime: Boolean,
@@ -384,13 +384,6 @@ final class StudyPlanSnippet(
     )
   }
 
-  private def logUnassignedModules(modules: Vector[UnassignedStudyPlanModule], partTime: Boolean): Unit = {
-    val moduleList = modules.map(module => s"${module.title} (${module.id})").mkString(", ")
-    logger.error(
-      s"mandatory modules without recommended semester${if partTime then " (part-time)" else ""} in PO $currentPO are omitted from study plan: $moduleList"
-    )
-  }
-
   /** Tables are only labelled when the PO has specializations and therefore shows more than one table. */
   private def headline(table: StudyPlanTable)(using lang: Lang): Option[String] =
     Option.when(specializations.nonEmpty)(
@@ -405,8 +398,6 @@ final class StudyPlanSnippet(
       firstSemester: Int,
       lastSemester: Int
   )(using lang: Lang, builder: StringBuilder): Unit = {
-    headline(table).foreach(text => builder.append(s"\\subsection*{${escape(text)}}\n"))
-
     val columns             = studyPlanColumnSpec(firstSemester, lastSemester, context.partTime)
     val columnCount         = semesterRange(firstSemester, lastSemester).size + 3
     val header              = tableHeader(firstSemester, lastSemester)
@@ -474,37 +465,24 @@ final class StudyPlanSnippet(
       context: StudyPlanContext,
       tables: List[StudyPlanTable]
   )(using lang: Lang, builder: StringBuilder): Unit = {
-    val nonEmptyTables = tables.filter(table => table.entries.nonEmpty || table.unassignedEntries.nonEmpty)
-
-    if nonEmptyTables.nonEmpty then {
-      builder.append(s"\\section{${messages(context.headlineKey)}}\n")
-
-      nonEmptyTables.foreach { table =>
-        val firstSemester = table.entries.minByOption(_.recommendedSemester).map(_.recommendedSemester)
-        val lastSemester  = table.entries.maxByOption(_.recommendedSemester).map(_.recommendedSemester)
-
-        if firstSemester.isDefined && lastSemester.isDefined then {
-          printStudyPlan(context, table, firstSemester.get, lastSemester.get)
-        } else {
-          headline(table).foreach(text => builder.append(s"\\subsection*{${escape(text)}}\n"))
-        }
-
-        if table.unassignedEntries.nonEmpty then {
-          if isPreview then printUnassignedModules(table.unassignedEntries)
-          else logUnassignedModules(table.unassignedEntries, context.partTime)
-        }
-      }
+    builder.append(s"\\section{${messages(context.headlineKey)}}\n")
+    tables.foreach { table =>
+      headline(table).foreach(text => builder.append(s"\\subsection*{${escape(text)}}\n"))
+      if table.entries.nonEmpty then
+        printStudyPlan(context, table, table.entries.head.recommendedSemester, table.entries.last.recommendedSemester)
+      if isPreview && table.unassignedEntries.nonEmpty then printUnassignedModules(table.unassignedEntries)
     }
   }
 
   override def print(using lang: Lang, builder: StringBuilder): Unit = {
-    printStudyPlans(defaultContext, defaultTables)
-    if alternativeTables.exists(t => t.entries.nonEmpty || t.unassignedEntries.nonEmpty) then {
+    val default     = defaultTables.filter(_.visible)
+    val alternative = alternativeTables.filter(_.visible)
+    if default.nonEmpty then printStudyPlans(defaultContext, default)
+    if alternative.nonEmpty then {
       builder.append("\\clearpage\n\\begin{landscape}\n")
-      printStudyPlans(alternativeContext, alternativeTables)
+      printStudyPlans(alternativeContext, alternative)
       builder.append("\\end{landscape}\n")
     }
-    if (defaultTables ++ alternativeTables).exists(t => t.entries.nonEmpty || t.unassignedEntries.nonEmpty) then
-      builder.append("\\newpage\n")
+    if default.nonEmpty || alternative.nonEmpty then builder.append("\\newpage\n")
   }
 }
