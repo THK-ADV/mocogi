@@ -5,7 +5,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-import scala.collection.mutable.ListBuffer
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
@@ -13,12 +12,14 @@ import cats.data.NonEmptyList
 import database.*
 import database.table.*
 import models.*
+import models.core.Identity
 import models.core.Specialization
 import parsing.types.Module
 import play.api.db.slick.DatabaseConfigProvider
 import play.api.db.slick.HasDatabaseConfigProvider
 import play.api.Logging
 import slick.jdbc.JdbcProfile
+import slick.jdbc.RowsPerStatement
 import slick.jdbc.TransactionIsolation
 
 @Singleton
@@ -48,31 +49,24 @@ final class ModuleRepository @Inject() (
     TableQuery[ModulePOOptionalTable]
 
   def createOrUpdateMany(modules: Seq[(Module, LocalDateTime)]) = {
-    def upsertActions =
-      modules.map {
-        case (module, lastModified) =>
-          val db = toDbEntry(module, lastModified)
-          for {
-            exists <- existsAction(module.metadata.id)
-            _      <-
-              if exists then tableQuery.filter(_.id === module.metadata.id).update(db) else tableQuery += db
-          } yield ()
-      }
+    val metadata  = modules.map(_._1.metadata)
+    val ids       = metadata.map(_.id)
+    val relations = metadata.flatMap(moduleRelations)
 
-    def deleteDependencyActions = modules.map { case (module, _) => deleteDependencies(module.metadata.id) }
-
-    def createDependencyActions = modules.map { case (module, _) => createDependencies(module.metadata) }
-
-    val ids         = modules.map(_._1.metadata.id)
-    val newChildren = modules.flatMap((module, _) => moduleRelations(module.metadata).map(_.child))
-
-    // all dependencies are deleted before any is created, so that a child module can move to
-    // another parent of the same batch without violating the unique constraint on module_relation
+    /** Delete all dependencies first so a child can move to another parent in the same batch. */
+    val sync = DBIO.seq(
+      tableQuery.insertOrUpdateAll(modules.map(toDbEntry), RowsPerStatement.One),
+      deleteDependencies(ids),
+      moduleRelationTable ++= relations,
+      moduleResponsibilityTable ++= metadata.flatMap(responsibilities),
+      moduleAssessmentMethodTable ++= metadata.flatMap(assessmentMethods),
+      modulePOMandatoryTable ++= metadata.flatMap(mandatoryPOs),
+      modulePOOptionalTable ++= metadata.flatMap(optionalPOs)
+    )
     val actions = for {
-      oldChildren <- moduleRelationTable.filter(_.parent.inSet(ids)).map(_.child).result
-      _           <- reconcilingExamsAndCourses(ids ++ oldChildren ++ newChildren)(
-        DBIO.sequence(upsertActions) >> DBIO.sequence(deleteDependencyActions) >> DBIO.sequence(createDependencyActions)
-      )
+      _           <- lockModuleBatch("module-sync", ids)
+      oldChildren <- moduleRelationTable.filter(_.parent.inSetBind(ids)).map(_.child).result
+      _           <- reconcilingExamsAndCourses(ids ++ oldChildren ++ relations.map(_.child))(sync)
     } yield ()
     db.run(actions.transactionally)
   }
@@ -101,20 +95,14 @@ final class ModuleRepository @Inject() (
 
   def get(id: UUID) = retrieve(tableQuery.filter(_.id === id))
 
-  def allModuleCore() =
-    db.run(
-      tableQuery
-        .map(m => (m.id, m.title, m.abbrev))
-        .result
-        .map(_.map(ModuleCore.apply.tupled))
-    )
+  private def moduleCores =
+    tableQuery.map(m => (m.id, m.title, m.abbrev)).result.map(_.map(ModuleCore.apply.tupled))
+
+  def allModuleCore() = db.run(moduleCores)
 
   def allModuleCoreWithRelations(): Future[(Seq[ModuleCore], Map[UUID, Set[UUID]])] = {
     val action = for {
-      cores <- tableQuery
-        .map(module => (module.id, module.title, module.abbrev))
-        .result
-        .map(_.map(ModuleCore.apply.tupled))
+      cores     <- moduleCores
       relations <- moduleRelationTable.result
     } yield {
       val relationsByParent = relations
@@ -149,70 +137,37 @@ final class ModuleRepository @Inject() (
     )
 
   def allFromPO(po: String | Specialization, activeOnly: Boolean): Future[Seq[(ModuleProtocol, LocalDateTime)]] = {
-    val poFilter: ModuleTable => Rep[Boolean] = po match
-      case po: String =>
-        t =>
-          modulePOMandatoryTable.filter(a => t.id === a.module && a.po === po).exists ||
-            modulePOOptionalTable.filter(a => t.id === a.module && a.po === po).exists
-      case Specialization(id, _, _, po) =>
-        t =>
-          modulePOMandatoryTable
-            .filter(a => t.id === a.module && a.po === po && a.specialization.map(_ === id).getOrElse(true))
-            .exists ||
-            modulePOOptionalTable
-              .filter(a => t.id === a.module && a.po === po && a.specialization.map(_ === id).getOrElse(true))
-              .exists
+    val (poId, specialization) = po match
+      case po: String        => (po, None)
+      case s: Specialization => (s.po, Some(s.id))
 
-    val parentMatchesPO = (parent: ModuleTable) =>
-      if activeOnly then parent.isActive() && poFilter(parent) else poFilter(parent)
-
-    val poOrChildOfPOParent = (module: ModuleTable) =>
-      poFilter(module) ||
-        moduleRelationTable
-          .filter(relation =>
-            relation.child === module.id &&
-              tableQuery
-                .filter(parent => parent.id === relation.parent && parentMatchesPO(parent))
-                .exists
-          )
-          .exists
-
-    val modulesForPO = tableQuery.filter(module =>
-      if activeOnly then module.isActive() && poOrChildOfPOParent(module)
-      else poOrChildOfPOParent(module)
-    )
-
-    retrieve(modulesForPO)
+    val assignments = modulePOMandatoryTable.map(a => (a.module, a.po, a.specialization)) ++
+      modulePOOptionalTable.map(a => (a.module, a.po, a.specialization))
+    val direct = assignments
+      .filter(_._2 === poId)
+      .filterOpt(specialization)((a, s) => a._3.isEmpty || a._3 === s)
+      .map(_._1)
+    val candidates = tableQuery.filterIf(activeOnly)(_.isActive())
+    val parents    = candidates.filter(_.id.in(direct)).map(_.id)
+    val children   = moduleRelationTable.filter(_.parent.in(parents)).map(_.child)
+    retrieve(candidates.filter(m => m.id.in(direct) || m.id.in(children)))
   }
 
-  def deleteDependencies(moduleId: UUID) =
-    for {
-      _ <- modulePOOptionalTable.filter(_.module === moduleId).delete
-      _ <- modulePOMandatoryTable.filter(_.module === moduleId).delete
-      _ <- moduleAssessmentMethodTable.filter(_.module === moduleId).delete
-      _ <- moduleResponsibilityTable.filter(_.module === moduleId).delete
-      _ <- moduleRelationTable.filter(_.parent === moduleId).delete
-    } yield ()
+  def deleteDependencies(modules: Seq[UUID]) =
+    DBIO.seq(
+      modulePOOptionalTable.filter(_.module.inSetBind(modules)).delete,
+      modulePOMandatoryTable.filter(_.module.inSetBind(modules)).delete,
+      moduleAssessmentMethodTable.filter(_.module.inSetBind(modules)).delete,
+      moduleResponsibilityTable.filter(_.module.inSetBind(modules)).delete,
+      moduleRelationTable.filter(_.parent.inSetBind(modules)).delete
+    )
 
   def deleteRelations(moduleId: UUID) =
     moduleRelationTable
       .filter(relation => relation.parent === moduleId || relation.child === moduleId)
       .delete
 
-  private def createDependencies(metadata: Metadata) = {
-    val methods                   = metadataAssessmentMethods(metadata)
-    val (poMandatory, poOptional) = pos(metadata)
-
-    for {
-      _ <- moduleRelationTable ++= moduleRelations(metadata)
-      _ <- moduleResponsibilityTable ++= responsibilities(metadata)
-      _ <- moduleAssessmentMethodTable ++= methods
-      _ <- modulePOMandatoryTable ++= poMandatory
-      _ <- modulePOOptionalTable ++= poOptional
-    } yield ()
-  }
-
-  def exists(module: UUID): Future[Boolean] = db.run(existsAction(module))
+  def exists(module: UUID): Future[Boolean] = db.run(tableQuery.filter(_.id === module).exists.result)
 
   private def toDbEntry(module: Module, timestamp: LocalDateTime) =
     ModuleDbEntry(
@@ -242,7 +197,7 @@ final class ModuleRepository @Inject() (
       module.enContent
     )
 
-  private def pos(metadata: Metadata): (List[ModulePOMandatoryDbEntry], List[ModulePOOptionalDbEntry]) = (
+  private def mandatoryPOs(metadata: Metadata) =
     metadata.pos.mandatory.map(po =>
       ModulePOMandatoryDbEntry(
         UUID.randomUUID(),
@@ -252,7 +207,9 @@ final class ModuleRepository @Inject() (
         po.recommendedSemester,
         po.recommendedSemesterPartTime
       )
-    ),
+    )
+
+  private def optionalPOs(metadata: Metadata) =
     metadata.pos.optional.map(po =>
       ModulePOOptionalDbEntry(
         UUID.randomUUID(),
@@ -264,7 +221,6 @@ final class ModuleRepository @Inject() (
         po.recommendedSemester
       )
     )
-  )
 
   private def moduleRelations(metadata: Metadata): List[ModuleRelationDbEntry] =
     metadata.relation match {
@@ -275,45 +231,23 @@ final class ModuleRepository @Inject() (
     }
 
   private def responsibilities(metadata: Metadata): List[ModuleResponsibilityDbEntry] = {
-    val result = ListBuffer.empty[ModuleResponsibilityDbEntry]
-    metadata.responsibilities.lecturers.map(p =>
-      result += ModuleResponsibilityDbEntry(
-        metadata.id,
-        p.id,
-        ResponsibilityType.Lecturer
-      )
-    )
-    metadata.responsibilities.moduleManagement.map(p =>
-      result += ModuleResponsibilityDbEntry(
-        metadata.id,
-        p.id,
-        ResponsibilityType.ModuleManagement
-      )
-    )
-    result.toList
+    def entries(people: NonEmptyList[Identity], kind: ResponsibilityType) =
+      people.toList.map(p => ModuleResponsibilityDbEntry(metadata.id, p.id, kind))
+
+    entries(metadata.responsibilities.lecturers, ResponsibilityType.Lecturer) ++
+      entries(metadata.responsibilities.moduleManagement, ResponsibilityType.ModuleManagement)
   }
 
-  private def metadataAssessmentMethods(metadata: Metadata): List[ModuleUsedAssessmentMethodDbEntry] = {
-    val metadataAssessmentMethods = ListBuffer[ModuleUsedAssessmentMethodDbEntry]()
-
-    metadata.assessmentMethods.mandatory.foreach { m =>
-      // this check prevents from adding duplicate values
-      if !metadataAssessmentMethods.exists(_.assessmentMethod == m.method.id) then {
-        val metadataAssessmentMethod = ModuleUsedAssessmentMethodDbEntry(
-          UUID.randomUUID,
-          metadata.id,
-          m.method.id,
-          m.percentage,
-          Option.when(m.precondition.nonEmpty)(m.precondition.map(_.id))
-        )
-        metadataAssessmentMethods += metadataAssessmentMethod
-      }
+  private def assessmentMethods(metadata: Metadata) =
+    metadata.assessmentMethods.mandatory.distinctBy(_.method.id).map { m =>
+      ModuleUsedAssessmentMethodDbEntry(
+        UUID.randomUUID(),
+        metadata.id,
+        m.method.id,
+        m.percentage,
+        Option.when(m.precondition.nonEmpty)(m.precondition.map(_.id))
+      )
     }
-
-    metadataAssessmentMethods.toList
-  }
-
-  private def existsAction(module: UUID) = tableQuery.filter(_.id === module).exists.result
 
   private def retrieve(query: Query[ModuleTable, ModuleDbEntry, Seq]): Future[Seq[(ModuleProtocol, LocalDateTime)]] = {
     val action = query.result.flatMap { modules =>
@@ -387,7 +321,6 @@ final class ModuleRepository @Inject() (
                 .fromList(
                   relationsByParent
                     .getOrElse(module.id, Seq.empty)
-                    .distinct
                     .sortBy(_.toString)
                     .toList
                 )
