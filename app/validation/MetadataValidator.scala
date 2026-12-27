@@ -3,233 +3,152 @@ package validation
 import java.util.UUID
 
 import scala.collection.mutable.ListBuffer
-import scala.util.Right
 
 import cats.data.NonEmptyList
+import cats.syntax.all.*
 import models.*
 import parsing.types.*
+
+type Validation[A] = Either[List[String], A]
 
 object MetadataValidator {
 
   private type Lookup = UUID => Option[ModuleCore]
 
-  def assessmentMethodsValidator: SimpleValidator[ModuleAssessmentMethods] = {
-    def sum(xs: List[ModuleAssessmentMethodEntry]): Double =
-      xs.foldLeft(0.0) { case (acc, a) => acc + a.percentage.getOrElse(0.0) }
-
-    SimpleValidator { am =>
-      val s = sum(am.mandatory)
-      Either.cond(s == 0 || s == 100.0, am, List(s"mandatory sum must be null or 100, but was $s"))
-    }
+  def assessmentMethods(am: ModuleAssessmentMethods): Validation[ModuleAssessmentMethods] = {
+    val sum = am.mandatory.iterator.flatMap(_.percentage).sum
+    Either.cond(sum == 0 || sum == 100.0, am, List(s"mandatory sum must be null or 100, but was $sum"))
   }
 
-  def participantsValidator: SimpleValidator[Option[ModuleParticipants]] =
-    SimpleValidator {
-      case Some(p) =>
-        val errs = ListBuffer[String]()
-        if (p.min < 0)
-          errs += s"participants min must be positive, but was ${p.min}"
-        if (p.max < 0)
-          errs += s"participants max must be positive, but was ${p.max}"
-        if (!(p.min < p.max))
-          errs += s"participants min must be lower than max. min: ${p.min}, max: ${p.max}"
-        Either.cond(errs.isEmpty, Some(p), errs.toList)
-      case None => Right(None)
+  def participants(participants: Option[ModuleParticipants]): Validation[Option[ModuleParticipants]] = {
+    val errs = participants.toList.flatMap { p =>
+      List(
+        Option.when(p.min < 0)(s"participants min must be positive, but was ${p.min}"),
+        Option.when(p.max < 0)(s"participants max must be positive, but was ${p.max}"),
+        Option.when(p.min >= p.max)(s"participants min must be lower than max. min: ${p.min}, max: ${p.max}")
+      ).flatten
+    }
+    Either.cond(errs.isEmpty, participants, errs)
+  }
+
+  def ects(value: Double): Validation[Double] =
+    Either.cond(value != 0, value, List("ects value must be set"))
+
+  def workload(workload: ModuleWorkload, ects: Double, ectsFactors: IterableOnce[Int]): Validation[ModuleWorkload] =
+    ectsFactors.iterator.minOption match {
+      case Some(factor) if workload.selfStudy(ModuleWorkload.totalHours(ects, factor)) < 0 =>
+        Left(List(s"workload's self study must be positive to match ects $ects and ectsFactor $factor"))
+      case _ => Right(workload)
     }
 
-  def ectsValidator: Validator[Double, Double] =
-    Validator { ectsValue =>
-      Either.cond(
-        ectsValue != 0,
-        ectsValue,
-        List("ects value must be set")
-      )
+  private def resolveModule(label: String, lookup: Lookup)(id: UUID): Validation[ModuleCore] =
+    lookup(id).toRight(List(s"module in '$label' not found: $id"))
+
+  def resolveModules(label: String, lookup: Lookup)(ids: List[UUID]): Validation[List[ModuleCore]] =
+    ids.parTraverse(resolveModule(label, lookup))
+
+  def prerequisite(label: String, lookup: Lookup)(
+      entry: Option[ParsedPrerequisiteEntry]
+  ): Validation[Option[ModulePrerequisiteEntry]] =
+    entry.traverse(e => resolveModules(label, lookup)(e.modules).map(ModulePrerequisiteEntry(e.text, _)))
+
+  def prerequisites(lookup: Lookup)(p: ParsedPrerequisites): Validation[ModulePrerequisites] =
+    (
+      prerequisite("recommended prerequisites", lookup)(p.recommended),
+      prerequisite("required prerequisites", lookup)(p.required)
+    ).parMapN(ModulePrerequisites.apply)
+
+  def optionalPos(lookup: Lookup)(entries: List[ParsedPOOptional]): Validation[List[ModulePOOptional]] =
+    entries.parTraverse { entry =>
+      resolveModule("po optional", lookup)(entry.instanceOf).map { module =>
+        ModulePOOptional(entry.po, entry.specialization, module, entry.partOfCatalog, entry.recommendedSemester)
+      }
     }
 
-  def workloadValidator: Validator[(ModuleWorkload, Double, Set[Int]), ModuleWorkload] =
-    Validator {
-      case (workload, _, ectsFactors) if ectsFactors.isEmpty =>
-        Right(workload)
-      case (workload, ects, ectsFactors) =>
-        val ectsFactor = ectsFactors.min
-        val total      = ModuleWorkload.totalHours(ects, ectsFactor)
-        val selfStudy  = total - workload.sum()
-        if (selfStudy < 0)
-          Left(List(s"workload's self study must be positive to match ects $ects and ectsFactor $ectsFactor"))
-        else Right(workload)
-    }
+  def pos(lookup: Lookup)(pos: ParsedPOs): Validation[ModulePOs] =
+    optionalPos(lookup)(pos.optional).map(ModulePOs(pos.mandatory, _))
 
-  def moduleValidator(label: String, lookup: Lookup): Validator[List[UUID], List[ModuleCore]] =
-    Validator { modules =>
-      val (errs, res) =
-        modules.partitionMap(m => lookup(m).toRight(s"module in '$label' not found: $m"))
-      Either.cond(errs.isEmpty, res, errs)
-    }
-
-  def prerequisitesEntryValidator(
-      label: String,
-      lookup: Lookup
-  ): Validator[Option[ParsedPrerequisiteEntry], Option[ModulePrerequisiteEntry]] =
-    moduleValidator(label, lookup)
-      .pullback[Option[ParsedPrerequisiteEntry]](
-        _.map(_.modules).getOrElse(Nil)
-      )
-      .map((p, ms) => p.map(e => ModulePrerequisiteEntry(e.text, ms)))
-
-  def prerequisitesValidator(
-      lookup: Lookup
-  ): Validator[ParsedPrerequisites, ModulePrerequisites] =
-    prerequisitesEntryValidator("recommended prerequisites", lookup)
-      .pullback[ParsedPrerequisites](_.recommended)
-      .zip(
-        prerequisitesEntryValidator("required prerequisites", lookup)
-          .pullback(_.required)
-      )
-      .map((_, p) => ModulePrerequisites.apply.tupled(p))
-
-  def poOptionalValidator(lookup: Lookup): Validator[List[ParsedPOOptional], List[ModulePOOptional]] =
-    moduleValidator("po optional", lookup)
-      .pullback[List[ParsedPOOptional]](_.map(_.instanceOf))
-      .map(_.zip(_).map {
-        case (po, m) =>
-          ModulePOOptional(
-            po.po,
-            po.specialization,
-            m,
-            po.partOfCatalog,
-            po.recommendedSemester
-          )
-      })
-
-  def posValidator(lookup: Lookup): Validator[ParsedPOs, ModulePOs] =
-    poOptionalValidator(lookup)
-      .pullback[ParsedPOs](_.optional)
-      .map((pos, poOpt) => models.ModulePOs(pos.mandatory, poOpt))
-
-  def moduleRelationValidator(
-      moduleId: UUID,
-      lookup: Lookup,
-      graph: ModuleRelationGraph
-  ): Validator[Option[NonEmptyList[UUID]], Option[ModuleRelation]] =
-    moduleRelationGraphValidator(moduleId, graph)
-      .pullback[Option[NonEmptyList[UUID]]](identity)
-      .zip(
-        moduleValidator("module relation", lookup)
-          .pullback[Option[NonEmptyList[UUID]]](_.toList.flatMap(_.toList))
-      )
-      .map((_, validated) => validated._1.map(_ => ModuleRelation(NonEmptyList.fromListUnsafe(validated._2))))
+  def moduleRelation(moduleId: UUID, lookup: Lookup, graph: ModuleRelationGraph)(
+      relation: Option[NonEmptyList[UUID]]
+  ): Validation[Option[ModuleRelation]] =
+    (
+      moduleRelationGraph(moduleId, graph)(relation),
+      relation.traverse(_.parTraverse(resolveModule("module relation", lookup)).map(ModuleRelation.apply))
+    ).parMapN((_, resolved) => resolved)
 
   /**
    * Ensures that the relation graph stays a forest of depth one: no module is both a parent and a
    * child, and every child has exactly one parent.
    */
-  def moduleRelationGraphValidator(
-      moduleId: UUID,
-      graph: ModuleRelationGraph
-  ): SimpleValidator[Option[NonEmptyList[UUID]]] =
-    SimpleValidator { relation =>
-      val children = relation.toList.flatMap(_.toList)
-      val resolved = graph.updated(moduleId, relation)
-      val errors   = ListBuffer.empty[String]
+  def moduleRelationGraph(moduleId: UUID, graph: ModuleRelationGraph)(
+      relation: Option[NonEmptyList[UUID]]
+  ): Validation[Option[NonEmptyList[UUID]]] = {
+    val children = relation.toList.flatMap(_.toList)
+    val resolved = graph.updated(moduleId, relation)
+    val errors   = ListBuffer.empty[String]
 
-      if children.contains(moduleId) then errors += s"module relation must not reference itself: $moduleId"
+    if children.contains(moduleId) then errors += s"module relation must not reference itself: $moduleId"
 
-      val duplicates = children.diff(children.distinct).distinct.sortBy(_.toString)
-      if duplicates.nonEmpty then errors += s"module relation contains duplicate children: ${duplicates.mkString(", ")}"
+    val distinct   = children.distinct
+    val duplicates = children.diff(distinct).distinct.sortBy(_.toString)
+    if duplicates.nonEmpty then errors += s"module relation contains duplicate children: ${duplicates.mkString(", ")}"
 
-      children.distinct.sortBy(_.toString).foreach { child =>
-        val parents = resolved.parentsOf(child)
-        if parents.size > 1 then
-          errors += s"module relation child $child has multiple parents: ${parents.toList.sortBy(_.toString).mkString(", ")}"
-        if child != moduleId && resolved.isParent(child) then
-          errors += s"modules cannot be both parent and child: $child"
-      }
-
-      if children.nonEmpty && resolved.parentsOf(moduleId).exists(_ != moduleId) then
-        errors += s"modules cannot be both parent and child: $moduleId"
-
-      Either.cond(errors.isEmpty, relation, errors.toList)
+    distinct.sortBy(_.toString).foreach { child =>
+      val parents = resolved.parentsOf(child)
+      if parents.size > 1 then
+        errors += s"module relation child $child has multiple parents: ${parents.toList.sortBy(_.toString).mkString(", ")}"
+      if child != moduleId && resolved.isParent(child) then errors += s"modules cannot be both parent and child: $child"
     }
 
-  def nonEmptyStringValidator(label: String): SimpleValidator[String] =
-    SimpleValidator(s => Either.cond(s.nonEmpty, s, List(s"$label must be set, but was empty")))
+    if children.nonEmpty && resolved.parentsOf(moduleId).exists(_ != moduleId) then
+      errors += s"modules cannot be both parent and child: $moduleId"
 
-  def titleValidatorAdapter(): Validator[ParsedMetadata, String] =
-    nonEmptyStringValidator("title").pullback[ParsedMetadata](_.title)
-
-  def abbrevValidatorAdapter(): Validator[ParsedMetadata, String] =
-    nonEmptyStringValidator("abbrev").pullback[ParsedMetadata](_.abbrev)
-
-  def assessmentMethodsValidatorAdapter: Validator[ParsedMetadata, ModuleAssessmentMethods] =
-    assessmentMethodsValidator.pullback(_.assessmentMethods)
-
-  def participantsValidatorAdapter: Validator[ParsedMetadata, Option[ModuleParticipants]] =
-    participantsValidator.pullback(_.participants)
-
-  def ectsValidatorAdapter: Validator[ParsedMetadata, Double] = ectsValidator.pullback(_.credits)
-
-  def prerequisitesValidatorAdapter(
-      lookup: Lookup
-  ): Validator[ParsedMetadata, ModulePrerequisites] = prerequisitesValidator(lookup).pullback(_.prerequisites)
-
-  def workloadValidatorAdapter: Validator[ParsedMetadata, ModuleWorkload] =
-    workloadValidator.pullback(a =>
-      (a.workload, a.credits, (a.pos.mandatory.map(_.po.ectsFactor) ::: a.pos.optional.map(_.po.ectsFactor)).toSet)
-    )
-
-  def posValidatorAdapter(
-      lookup: Lookup
-  ): Validator[ParsedMetadata, ModulePOs] = posValidator(lookup).pullback(_.pos)
-
-  def moduleRelationValidatorAdapter(
-      lookup: Lookup,
-      graph: ModuleRelationGraph
-  ): Validator[ParsedMetadata, Option[ModuleRelation]] =
-    Validator(metadata => moduleRelationValidator(metadata.id, lookup, graph).validate(metadata.relation))
-
-  def validations(
-      lookup: Lookup,
-      graph: ModuleRelationGraph
-  ): Validator[ParsedMetadata, Metadata] = {
-    titleValidatorAdapter()
-      .zip(abbrevValidatorAdapter())
-      .zip(assessmentMethodsValidatorAdapter)
-      .zip(participantsValidatorAdapter)
-      .zip(ectsValidatorAdapter)
-      .zip(workloadValidatorAdapter)
-      .zip(prerequisitesValidatorAdapter(lookup))
-      .zip(posValidatorAdapter(lookup))
-      .zip(moduleRelationValidatorAdapter(lookup, graph))
-      .map {
-        case (
-              m,
-              ((((((((t, abbrev), am), part), ects), wl), pre), pos), rel)
-            ) =>
-          Metadata(
-            m.id,
-            t,
-            abbrev,
-            m.kind,
-            rel,
-            ects,
-            m.language,
-            m.duration,
-            m.season,
-            m.responsibilities,
-            am,
-            m.examiner,
-            m.examPhases,
-            wl,
-            pre,
-            m.status,
-            m.location,
-            pos,
-            part,
-            m.attendanceRequirement,
-            m.assessmentPrerequisite
-          )
-      }
+    Either.cond(errors.isEmpty, relation, errors.toList)
   }
+
+  def nonEmptyString(label: String)(s: String): Validation[String] =
+    Either.cond(s.nonEmpty, s, List(s"$label must be set, but was empty"))
+
+  def validate(lookup: Lookup, graph: ModuleRelationGraph)(m: ParsedMetadata): Validation[Metadata] =
+    (
+      nonEmptyString("title")(m.title),
+      nonEmptyString("abbrev")(m.abbrev),
+      assessmentMethods(m.assessmentMethods),
+      participants(m.participants),
+      ects(m.credits),
+      workload(
+        m.workload,
+        m.credits,
+        m.pos.mandatory.iterator.map(_.po.ectsFactor) ++ m.pos.optional.iterator.map(_.po.ectsFactor)
+      ),
+      prerequisites(lookup)(m.prerequisites),
+      pos(lookup)(m.pos),
+      moduleRelation(m.id, lookup, graph)(m.relation)
+    ).parMapN { (title, abbrev, assessmentMethods, participants, ects, workload, prerequisites, pos, relation) =>
+      Metadata(
+        m.id,
+        title,
+        abbrev,
+        m.kind,
+        relation,
+        ects,
+        m.language,
+        m.duration,
+        m.season,
+        m.responsibilities,
+        assessmentMethods,
+        m.examiner,
+        m.examPhases,
+        workload,
+        prerequisites,
+        m.status,
+        m.location,
+        pos,
+        participants,
+        m.attendanceRequirement,
+        m.assessmentPrerequisite
+      )
+    }
 
   /**
    * Validates each module against the relation graph that results from applying all of their
@@ -240,13 +159,7 @@ object MetadataValidator {
       lookup: Lookup,
       graph: ModuleRelationGraph
   ): Seq[Validation[Metadata]] = {
-    val resolved  = metadata.foldLeft(graph)((acc, module) => acc.updated(module.id, module.relation))
-    val validator = validations(lookup, resolved)
-    metadata.map(m => validator.validate(m))
+    val resolved = metadata.foldLeft(graph)((acc, module) => acc.updated(module.id, module.relation))
+    metadata.map(validate(lookup, resolved))
   }
-
-  def validate(
-      lookup: Lookup,
-      graph: ModuleRelationGraph
-  )(metadata: ParsedMetadata): Validation[Metadata] = validations(lookup, graph).validate(metadata)
 }

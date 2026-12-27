@@ -1,5 +1,4 @@
-// Note(MD4C7A): Keep these headings in sync with Note(MD4C7A) in
-// ContentMarkdownPrinter, ModuleContentParser, and the markdown message labels.
+// Note(MD4C7A): Keep these headings in sync with ModuleContentHeadings.
 const generatedHeading =
   /^## \((?:de|en)\) (?:Angestrebte Lernergebnisse|Learning Outcome|Modulinhalte|Module Content|Lehr- und Lernmethoden \(Medienformen\)|Teaching and Learning Methods|Empfohlene Literatur|Recommended Reading|Besonderheiten|Particularities):$/;
 const atxHeading = /^( {0,3})(#{1,6})(?:[ \t]+|$)/;

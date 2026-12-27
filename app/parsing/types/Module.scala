@@ -1,9 +1,6 @@
 package parsing.types
 
 import models.*
-import monocle.macros.GenLens
-import monocle.syntax.all.focus
-import monocle.Traversal
 import play.api.libs.json.Json
 import play.api.libs.json.Writes
 
@@ -12,88 +9,37 @@ case class Module(
     deContent: ModuleContent,
     enContent: ModuleContent
 ) {
-  private def string =
-    Traversal
-      .applyN(
-        GenLens[Module](_.metadata.title),
-        GenLens[Module](_.metadata.abbrev)
-      )
-      .modify(_.trim)
+  def normalized(): Module = {
+    def prerequisite(entry: ModulePrerequisiteEntry) =
+      entry.copy(text = entry.text.trim, modules = entry.modules.sortBy(_.id))
 
-  private def prerequisites =
-    Traversal
-      .applyN(
-        GenLens[Module](
-          _.metadata.prerequisites.recommended
+    val m = metadata
+    copy(
+      metadata = m.copy(
+        title = m.title.trim,
+        abbrev = m.abbrev.trim,
+        prerequisites = ModulePrerequisites(
+          m.prerequisites.recommended.map(prerequisite),
+          m.prerequisites.required.map(prerequisite)
         ),
-        GenLens[Module](
-          _.metadata.prerequisites.required
+        assessmentMethods = ModuleAssessmentMethods(
+          m.assessmentMethods.mandatory
+            .map(e => e.copy(precondition = e.precondition.sortBy(_.id)))
+            .sortBy(_.method.id)
+        ),
+        pos = ModulePOs(
+          m.pos.mandatory.map(e => e.copy(recommendedSemester = e.recommendedSemester.sorted)).sortBy(_.po.id),
+          m.pos.optional.map(e => e.copy(recommendedSemester = e.recommendedSemester.sorted)).sortBy(_.po.id)
+        ),
+        responsibilities = ModuleResponsibilities(
+          m.responsibilities.moduleManagement.sortBy(_.id),
+          m.responsibilities.lecturers.sortBy(_.id)
         )
-      )
-      .modify(
-        _.map(
-          _.focus(_.text)
-            .modify(_.trim)
-            .focus(_.modules)
-            .modify(_.sortBy(_.id))
-        )
-      )
-
-  private def assessmentMethods =
-    Traversal
-      .applyN(
-        GenLens[Module](
-          _.metadata.assessmentMethods.mandatory
-        )
-      )
-      .modify(
-        _.map(_.focus(_.precondition).modify(_.sortBy(_.id)))
-          .sortBy(_.method.id)
-      )
-
-  private def poMandatory =
-    GenLens[Module](_.metadata.pos.mandatory)
-      .modify(
-        _.map(
-          _.focus(_.recommendedSemester)
-            .modify(_.sorted)
-        ).sortBy(_.po.id)
-      )
-
-  private def poOptional =
-    GenLens[Module](_.metadata.pos.optional)
-      .modify(
-        _.map(
-          _.focus(_.recommendedSemester)
-            .modify(_.sorted)
-        ).sortBy(_.po.id)
-      )
-
-  private def identities =
-    Traversal
-      .applyN(
-        GenLens[Module](_.metadata.responsibilities.moduleManagement),
-        GenLens[Module](_.metadata.responsibilities.lecturers)
-      )
-      .modify(_.sortBy(_.id))
-
-  private def content =
-    Traversal
-      .applyN(
-        GenLens[Module](_.deContent),
-        GenLens[Module](_.enContent)
-      )
-      .modify(_.normalized())
-
-  def normalized(): Module =
-    string
-      .andThen(prerequisites)
-      .andThen(assessmentMethods)
-      .andThen(poMandatory)
-      .andThen(poOptional)
-      .andThen(identities)
-      .andThen(content)
-      .apply(this)
+      ),
+      deContent = deContent.normalized(),
+      enContent = enContent.normalized()
+    )
+  }
 
   def toProtocol: ModuleProtocol = {
     val m = metadata

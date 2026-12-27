@@ -2,33 +2,9 @@ package printing
 
 import org.scalatest.wordspec.AnyWordSpec
 import parsing.types.ModuleContent
-import play.api.i18n.DefaultMessagesApi
 import printing.yaml.ContentMarkdownPrinter
 
-// https://www.playframework.com/documentation/3.0.x/ScalaTestingWithSpecs2#Unit-Testing-Messages
 final class ModuleContentMarkdownPrinterSpec extends AnyWordSpec with PrinterSpec {
-
-  val messagesApi =
-    new DefaultMessagesApi(
-      Map(
-        "de" -> Map(
-          "markdown.content.learning_outcome" -> "Angestrebte Lernergebnisse",
-          "markdown.content.module"           -> "Modulinhalte",
-          "markdown.content.teaching_methods" -> "Lehr- und Lernmethoden (Medienformen)",
-          "markdown.content.reading"          -> "Empfohlene Literatur",
-          "markdown.content.particularities"  -> "Besonderheiten",
-        ),
-        "en" -> Map(
-          "markdown.content.learning_outcome" -> "Learning Outcome",
-          "markdown.content.module"           -> "Module Content",
-          "markdown.content.teaching_methods" -> "Teaching and Learning Methods",
-          "markdown.content.reading"          -> "Recommended Reading",
-          "markdown.content.particularities"  -> "Particularities",
-        ),
-      )
-    )
-
-  val printer = new ContentMarkdownPrinter(messagesApi)
 
   "A Content Printer" should {
     "print" in {
@@ -89,8 +65,7 @@ final class ModuleContentMarkdownPrinterSpec extends AnyWordSpec with PrinterSpe
            |
            |nothing\n""".stripMargin
       assert(
-        printer
-          .printer()
+        ContentMarkdownPrinter.printer
           .print((de, en), new StringBuilder())
           .value
           .toString() == res

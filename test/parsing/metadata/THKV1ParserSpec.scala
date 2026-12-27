@@ -90,6 +90,28 @@ class THKV1ParserSpec
       assert(rest1.isEmpty)
     }
 
+    "reject invalid metadata before either optional requirement in both grammars" in {
+      val typed = new MetadataCompositeParser(Set(new THKV1Parser())).parser
+      val raw   = parsing.RawModuleParser.metadataParser
+      withFile0("test/parsing/res/thkv1metadata1.yaml") { metadata =>
+        val attendance = "attendance_requirement:\n  min: 5\n  reason: example\n  absence: example"
+        val assessment = "assessment_prerequisite:\n  modules: example\n  reason: example"
+        val valid      = s"---v1s\n$metadata\n$attendance\n$assessment\n---"
+        assert(typed.parse(valid)._1.isRight)
+        assert(raw.parse(valid)._1.isRight)
+        for (
+          invalid <- List(
+            valid.replace("min: 4", "min: 21"),
+            valid.replace("attendance_requirement:", "typo: x\nattendance_requirement:"),
+            valid.replace("attendance_requirement:", "attendance_requirment:")
+          )
+        ) {
+          assert(typed.parse(invalid)._1.isLeft)
+          assert(raw.parse(invalid)._1.isLeft)
+        }
+      }
+    }
+
     "parse different flavours of metadata" should {
       "thkv1metadata1.yaml" in {
         val (res, rest) =

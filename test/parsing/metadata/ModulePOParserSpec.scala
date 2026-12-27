@@ -31,6 +31,25 @@ class ModulePOParserSpec
       assert(res1.value._2.isEmpty)
     }
 
+    "resolve the complete PO id regardless of the order of overlapping ids" in {
+      val wi10 = wi1.copy(id = "wi10", version = 10)
+      for (pos <- List(Seq(wi1, wi10), Seq(wi10, wi1))) {
+        val parser         = studyProgramParser(using pos, fakeSpecializations)
+        val (result, rest) = parser.parse("- study_program: study_program.wi10\nnext")
+        assert(result.value == (wi10, None))
+        assert(rest == "next")
+      }
+    }
+
+    "reject unknown ids that extend a known PO or specialization" in {
+      for (id <- List("wi12", "wi1x", "wi1.wi1_vix", "wi1.")) {
+        val input          = s"- study_program: study_program.$id"
+        val (result, rest) = studyProgramParser.parse(input)
+        assert(result.isLeft, id)
+        assert(rest == input)
+      }
+    }
+
     "parse a study program with no specialization raw" in {
       val input         = "- study_program: study_program.wi1"
       val (res1, rest1) = studyProgramParserRaw.parse(input)
@@ -55,7 +74,7 @@ class ModulePOParserSpec
       assert(res1.value._2.value == "wi1_vi")
     }
 
-    "parse a study program with no specialization if specialization is not found in po" in {
+    "reject an unknown specialization" in {
       val input         = "- study_program: study_program.wi1.wi1_abc"
       val (res1, rest1) = studyProgramParser.parse(input)
       assert(rest1 == input)

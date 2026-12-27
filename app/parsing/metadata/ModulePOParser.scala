@@ -1,5 +1,6 @@
 package parsing.metadata
 
+import cats.syntax.all.*
 import models.core.PO
 import models.core.Specialization
 import models.ModulePOMandatoryProtocol
@@ -8,6 +9,7 @@ import models.ModulePOProtocol
 import parser.Parser
 import parser.Parser.*
 import parser.ParserOps.*
+import parser.ParsingError
 import parsing.intForKey
 import parsing.multipleValueParser
 import parsing.types.ModulePOMandatory
@@ -31,43 +33,32 @@ object ModulePOParser {
       using pos: Seq[PO],
       specializations: Seq[Specialization]
   ): Parser[(PO, Option[Specialization])] = {
-    val pos0             = pos.sortBy(_.program).reverse
-    val specializations0 = specializations.sortBy(_.id).reverse
-    val poParser         = oneOf(
-      pos0.map(s => prefix(s"$studyProgramPrefix${s.id}").map(_ => s))*
-    )
-    val specializationsParser: Parser[Option[Specialization]] =
-      char
-        .map(_.toString)
-        .or(Parser.rest)
-        .flatMap { c =>
-          if (c == ".")
-            oneOf(specializations0.map(s => prefix(s.id).map(_ => s))*)
-              .map(Some.apply)
-          else always(None)
-        }
-    prefix(s"- $studyProgramKey:")
-      .skip(zeroOrMoreSpaces)
-      .take(poParser)
-      .zip(specializationsParser)
+    def resolve[A](id: String, options: Seq[A])(key: A => String): Either[ParsingError, A] =
+      options.find(key(_) == id).toRight(ParsingError(options.map(key).sorted.reverse.mkString(" or "), id))
+
+    studyProgramParserRaw.flatMap { (poId, specializationId) =>
+      Parser { rest =>
+        val result = for {
+          po             <- resolve(poId, pos)(_.id)
+          specialization <- specializationId.traverse(id => resolve(id, specializations)(_.id))
+        } yield (po, specialization)
+        result -> rest
+      }
+    }
   }
 
-  private[parsing] def studyProgramParserRaw: Parser[(String, Option[String])] = {
-    val poParser = skipFirst(prefix(studyProgramPrefix))
-      .take(prefixTo("\n").or(rest))
-      .map(_.trim)
-
+  private[parsing] def studyProgramParserRaw: Parser[(String, Option[String])] =
     prefix(s"- $studyProgramKey:")
       .skip(zeroOrMoreSpaces)
-      .take(poParser)
-      .flatMap { po =>
-        po.split('.').length match {
-          case 1 => always((po.split('.').head, None))
-          case 2 => always((po.split('.').head, Some(po.split('.')(1))))
-          case _ => never("po and one specialization at most")
+      .skip(prefix(studyProgramPrefix))
+      .take(prefixTo("\n").or(rest))
+      .flatMap { value =>
+        value.trim.split("\\.", -1) match {
+          case Array(po) if po.nonEmpty                        => always((po, None))
+          case Array(po, spec) if po.nonEmpty && spec.nonEmpty => always((po, Some(spec)))
+          case _                                               => never("po and one specialization at most")
         }
       }
-  }
 
   private def recommendedSemesterParser =
     multipleValueParser(recommendedSemesterKey, int).option.map(

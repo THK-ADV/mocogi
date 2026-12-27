@@ -5,98 +5,45 @@ import parser.Parser.*
 import parser.ParserOps.*
 import parsing.types.ModuleContent
 
-object ModuleContentParser {
+/** Note(MD4C7A): These headings must match mocogi-rules.mjs. */
+object ModuleContentHeadings {
+  case class Heading(de: String, en: String)
 
-  // Note(MD4C7A): Parsed headings must match Note(MD4C7A) in
-  // ContentMarkdownPrinter, mocogi-rules.mjs, and the markdown message labels.
-  def parser: Parser[(ModuleContent, ModuleContent)] =
-    skipFirst(zeroOrMoreSpaces)
-      .take(prefix("## (de)"))
-      .take(
-        zeroOrMoreSpaces
-          .skip(prefix("Angestrebte Lernergebnisse"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .take(prefixTo("## (en)"))
-          .skip(zeroOrMoreSpaces)
-          .skip(prefix("Learning Outcome"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .zip(prefixTo("## (de)"))
-      )
-      .take(
-        zeroOrMoreSpaces
-          .skip(prefix("Modulinhalte"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .take(prefixTo("## (en)"))
-          .skip(zeroOrMoreSpaces)
-          .skip(prefix("Module Content"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .zip(prefixTo("## (de)"))
-      )
-      .take(
-        zeroOrMoreSpaces
-          .skip(prefix("Lehr- und Lernmethoden (Medienformen)"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .take(prefixTo("## (en)"))
-          .skip(zeroOrMoreSpaces)
-          .skip(prefix("Teaching and Learning Methods"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .zip(prefixTo("## (de)"))
-      )
-      .take(
-        zeroOrMoreSpaces
-          .skip(prefix("Empfohlene Literatur"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .take(prefixTo("## (en)"))
-          .skip(zeroOrMoreSpaces)
-          .skip(prefix("Recommended Reading"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .zip(prefixTo("## (de)"))
-      )
-      .take(
-        zeroOrMoreSpaces
-          .skip(prefix("Besonderheiten"))
-          .skip(prefix(":"))
-          .skip(newline)
-          .take(prefixTo("## (en)"))
-          .skip(zeroOrMoreSpaces)
-          .skip(prefix("Particularities"))
-          .skip(prefix(":"))
-          .skip(optional(newline))
-          .zip(rest)
-          .skip(end)
-      )
+  val learningOutcome    = Heading("Angestrebte Lernergebnisse", "Learning Outcome")
+  val moduleContent      = Heading("Modulinhalte", "Module Content")
+  val teachingMethods    = Heading("Lehr- und Lernmethoden (Medienformen)", "Teaching and Learning Methods")
+  val recommendedReading = Heading("Empfohlene Literatur", "Recommended Reading")
+  val particularities    = Heading("Besonderheiten", "Particularities")
+}
+
+object ModuleContentParser {
+  import ModuleContentHeadings.*
+
+  private def section(heading: Heading, last: Boolean = false): Parser[(String, String)] =
+    zeroOrMoreSpaces
+      .skip(prefix(heading.de))
+      .skip(prefix(":"))
+      .skip(newline)
+      .take(prefixTo("## (en)"))
+      .skip(zeroOrMoreSpaces)
+      .skip(prefix(heading.en))
+      .skip(prefix(":"))
+      .skip(if last then optional(newline) else newline)
+      .zip(if last then rest else prefixTo("## (de)"))
+
+  val parser: Parser[(ModuleContent, ModuleContent)] =
+    zeroOrMoreSpaces
+      .skip(prefix("## (de)"))
+      .take(section(learningOutcome))
+      .zip(section(moduleContent))
+      .take(section(teachingMethods))
+      .take(section(recommendedReading))
+      .take(section(particularities, last = true))
       .map {
-        case (
-              deC0,
-              enC0,
-              (deC1, enC1),
-              (deC2, enC2),
-              (deC3, enC3),
-              (deC4, enC4)
-            ) =>
+        case ((de1, en1), (de2, en2), (de3, en3), (de4, en4), (de5, en5)) =>
           (
-            ModuleContent(
-              deC0,
-              deC1,
-              deC2,
-              deC3,
-              deC4
-            ).normalized(),
-            ModuleContent(
-              enC0,
-              enC1,
-              enC2,
-              enC3,
-              enC4
-            ).normalized()
+            ModuleContent(de1, de2, de3, de4, de5).normalized(),
+            ModuleContent(en1, en2, en3, en4, en5).normalized()
           )
       }
 }

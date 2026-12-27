@@ -15,8 +15,6 @@ import validation.MetadataValidator.*
 
 final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with OptionValues {
 
-  private case class PosInt(value: Int)
-
   private lazy val am = AssessmentMethod("", "", "")
   private lazy val ld = LocalDate.of(1998, 5, 9)
   private lazy val sp = PO("", 0, "", ld, None, 30)
@@ -68,28 +66,10 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
     )
 
   "A Metadata Validator" when {
-    "flatMap a validator" in {
-      def posInt: Validator[Int, PosInt]             = Validator(int => Either.cond(int > 0, PosInt(int), List("must be pos")))
-      def grade(int: PosInt): Validator[Int, String] =
-        Validator { _ =>
-          int.value match {
-            case 1 => Right("good")
-            case 2 => Right("ok")
-            case 3 => Right("failed")
-            case _ => Left(List("wrong grade"))
-          }
-        }
-      val validator =
-        posInt.flatMap((_, int) => grade(int).map((_, string) => (int, string)))
-      assert(validator.validate(1).value == (PosInt(1), "good"))
-      assert(validator.validate(0).left.value == List("must be pos"))
-      assert(validator.validate(4).left.value == List("wrong grade"))
-    }
-
     "validating non empty strings" in {
-      assert(nonEmptyStringValidator("value").validate("test").value == "test")
+      assert(nonEmptyString("value")("test").value == "test")
       assert(
-        nonEmptyStringValidator("value").validate("").left.value == List(
+        nonEmptyString("value")("").left.value == List(
           "value must be set, but was empty"
         )
       )
@@ -98,35 +78,35 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
     "validating assessment methods" should {
       "pass if their percentage is 0" in {
         val am1 = ModuleAssessmentMethods(Nil)
-        assert(assessmentMethodsValidator.validate(am1).value == am1)
+        assert(assessmentMethods(am1).value == am1)
 
         val am2 = ModuleAssessmentMethods(List(method(None)))
-        assert(assessmentMethodsValidator.validate(am2).value == am2)
+        assert(assessmentMethods(am2).value == am2)
 
         val am3 = ModuleAssessmentMethods(List(method(Some(0))))
-        assert(assessmentMethodsValidator.validate(am3).value == am3)
+        assert(assessmentMethods(am3).value == am3)
       }
 
       "pass if their percentage matches 100" in {
         val am1 = ModuleAssessmentMethods(List(method(Some(30)), method(Some(70))))
-        assert(assessmentMethodsValidator.validate(am1).value == am1)
+        assert(assessmentMethods(am1).value == am1)
 
         val am2 = ModuleAssessmentMethods(List(method(Some(100))))
-        assert(assessmentMethodsValidator.validate(am2).value == am2)
+        assert(assessmentMethods(am2).value == am2)
       }
 
       "fail if their percentage doesn't match 100" in {
         val am1 =
           ModuleAssessmentMethods(List(method(Some(10)), method(Some(10))))
         assert(
-          assessmentMethodsValidator.validate(am1).left.value == List(
+          assessmentMethods(am1).left.value == List(
             "mandatory sum must be null or 100, but was 20.0"
           )
         )
 
         val am2 = ModuleAssessmentMethods(List(method(Some(50))))
         assert(
-          assessmentMethodsValidator.validate(am2).left.value == List(
+          assessmentMethods(am2).left.value == List(
             "mandatory sum must be null or 100, but was 50.0"
           )
         )
@@ -135,27 +115,27 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
 
     "validating participants" should {
       "pass if participants are not set" in {
-        assert(participantsValidator.validate(None).value.isEmpty)
+        assert(participants(None).value.isEmpty)
       }
 
       "pass if participants minimum is higher than 0" in {
         val p1 = ModuleParticipants(0, 10)
         assert(
-          participantsValidator.validate(Some(p1)).value.value == p1
+          participants(Some(p1)).value.value == p1
         )
       }
 
       "fail if participants minimum or maximum is lower than 0" in {
         val p1 = ModuleParticipants(-1, 10)
         assert(
-          participantsValidator.validate(Some(p1)).left.value == List(
+          participants(Some(p1)).left.value == List(
             "participants min must be positive, but was -1"
           )
         )
 
         val p2 = ModuleParticipants(0, -1)
         assert(
-          participantsValidator.validate(Some(p2)).left.value == List(
+          participants(Some(p2)).left.value == List(
             "participants max must be positive, but was -1",
             "participants min must be lower than max. min: 0, max: -1"
           )
@@ -165,14 +145,14 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
       "fail if participants minimum is higher than max" in {
         val p1 = ModuleParticipants(10, 10)
         assert(
-          participantsValidator.validate(Some(p1)).left.value == List(
+          participants(Some(p1)).left.value == List(
             "participants min must be lower than max. min: 10, max: 10"
           )
         )
 
         val p2 = ModuleParticipants(11, 10)
         assert(
-          participantsValidator.validate(Some(p2)).left.value == List(
+          participants(Some(p2)).left.value == List(
             "participants min must be lower than max. min: 11, max: 10"
           )
         )
@@ -181,19 +161,19 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
       "pass if participants ranges are valid" in {
         val p1 = ModuleParticipants(5, 10)
         assert(
-          participantsValidator.validate(Some(p1)).value.value == p1
+          participants(Some(p1)).value.value == p1
         )
       }
     }
 
     "validating ects" should {
       "pass if ects value is already set" in {
-        assert(ectsValidator.validate(5).value == 5)
+        assert(ects(5).value == 5)
       }
 
       "fail if ects value is not set" in {
         assert(
-          ectsValidator.validate(0).left.value == List(
+          ects(0).left.value == List(
             "ects value must be set"
           )
         )
@@ -203,20 +183,18 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
     "validating modules" should {
       "pass if all modules are found" in {
         assert(
-          moduleValidator("module", lookup)
-            .validate(List(m1.id, m2.id))
-            .value == List(
+          resolveModules("module", lookup)(List(m1.id, m2.id)).value == List(
             m1,
             m2
           )
         )
         assert(
-          moduleValidator("module", lookup).validate(List(m1.id)).value == List(
+          resolveModules("module", lookup)(List(m1.id)).value == List(
             m1
           )
         )
         assert(
-          moduleValidator("module", lookup).validate(Nil).value.isEmpty
+          resolveModules("module", lookup)(Nil).value.isEmpty
         )
       }
 
@@ -224,10 +202,7 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
         val m4 = UUID.randomUUID
         val m5 = UUID.randomUUID
         assert(
-          moduleValidator("module", lookup)
-            .validate(List(m1.id, m4, m5))
-            .left
-            .value == List(
+          resolveModules("module", lookup)(List(m1.id, m4, m5)).left.value == List(
             s"module in 'module' not found: $m4",
             s"module in 'module' not found: $m5"
           )
@@ -238,41 +213,35 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
     "validating prerequisites" should {
       "pass if prerequisites are empty" in {
         assert(
-          prerequisitesEntryValidator("prerequisites", lookup)
-            .validate(None)
-            .value
-            .isEmpty
+          prerequisite("prerequisites", lookup)(None).value.isEmpty
         )
       }
 
       "pass if modules defined in prerequisiteEntry are found" in {
         assert(
-          prerequisitesEntryValidator("prerequisites", lookup)
-            .validate(Some(prerequisiteEntry(List(m1.id, m2.id))))
-            .value
-            .value == ModulePrerequisiteEntry("", List(m1, m2))
+          prerequisite("prerequisites", lookup)(
+            Some(prerequisiteEntry(List(m1.id, m2.id)))
+          ).value.value == ModulePrerequisiteEntry("", List(m1, m2))
         )
         assert(
-          prerequisitesEntryValidator("prerequisites", lookup)
-            .validate(Some(prerequisiteEntry(List(m1.id))))
-            .value
-            .value == ModulePrerequisiteEntry("", List(m1))
+          prerequisite("prerequisites", lookup)(
+            Some(prerequisiteEntry(List(m1.id)))
+          ).value.value == ModulePrerequisiteEntry("", List(m1))
         )
         assert(
-          prerequisitesEntryValidator("prerequisites", lookup)
-            .validate(Some(prerequisiteEntry(Nil)))
-            .value
-            .value == ModulePrerequisiteEntry("", Nil)
+          prerequisite("prerequisites", lookup)(Some(prerequisiteEntry(Nil))).value.value == ModulePrerequisiteEntry(
+            "",
+            Nil
+          )
         )
       }
 
       "fail if modules defined in prerequisiteEntry are not found" in {
         val id = UUID.randomUUID
         assert(
-          prerequisitesEntryValidator("prerequisites", lookup)
-            .validate(Some(prerequisiteEntry(List(id))))
-            .left
-            .value == List(s"module in 'prerequisites' not found: $id")
+          prerequisite("prerequisites", lookup)(Some(prerequisiteEntry(List(id)))).left.value == List(
+            s"module in 'prerequisites' not found: $id"
+          )
         )
       }
 
@@ -281,59 +250,47 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
         val random2 = UUID.randomUUID
         val random3 = UUID.randomUUID
         assert(
-          prerequisitesValidator(lookup)
-            .validate(
-              ParsedPrerequisites(
-                Some(prerequisiteEntry(List(m1.id))),
-                Some(prerequisiteEntry(List(m2.id)))
-              )
+          prerequisites(lookup)(
+            ParsedPrerequisites(
+              Some(prerequisiteEntry(List(m1.id))),
+              Some(prerequisiteEntry(List(m2.id)))
             )
-            .value == ModulePrerequisites(
+          ).value == ModulePrerequisites(
             Some(ModulePrerequisiteEntry("", List(m1))),
             Some(ModulePrerequisiteEntry("", List(m2)))
           )
         )
         assert(
-          prerequisitesValidator(lookup)
-            .validate(
-              ParsedPrerequisites(
-                Some(prerequisiteEntry(List(m1.id))),
-                None
-              )
+          prerequisites(lookup)(
+            ParsedPrerequisites(
+              Some(prerequisiteEntry(List(m1.id))),
+              None
             )
-            .value == ModulePrerequisites(
+          ).value == ModulePrerequisites(
             Some(ModulePrerequisiteEntry("", List(m1))),
             None
           )
         )
         assert(
-          prerequisitesValidator(lookup)
-            .validate(ParsedPrerequisites(None, None))
-            .value == ModulePrerequisites(None, None)
+          prerequisites(lookup)(ParsedPrerequisites(None, None)).value == ModulePrerequisites(None, None)
         )
         assert(
-          prerequisitesValidator(lookup)
-            .validate(
-              ParsedPrerequisites(
-                Some(prerequisiteEntry(List(m1.id))),
-                Some(prerequisiteEntry(List(random)))
-              )
+          prerequisites(lookup)(
+            ParsedPrerequisites(
+              Some(prerequisiteEntry(List(m1.id))),
+              Some(prerequisiteEntry(List(random)))
             )
-            .left
-            .value == List(
+          ).left.value == List(
             s"module in 'required prerequisites' not found: $random"
           )
         )
         assert(
-          prerequisitesValidator(lookup)
-            .validate(
-              ParsedPrerequisites(
-                Some(prerequisiteEntry(List(random, random2))),
-                Some(prerequisiteEntry(List(random3)))
-              )
+          prerequisites(lookup)(
+            ParsedPrerequisites(
+              Some(prerequisiteEntry(List(random, random2))),
+              Some(prerequisiteEntry(List(random3)))
             )
-            .left
-            .value == List(
+          ).left.value == List(
             s"module in 'recommended prerequisites' not found: $random",
             s"module in 'recommended prerequisites' not found: $random2",
             s"module in 'required prerequisites' not found: $random3"
@@ -345,125 +302,115 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
     "validating workload" should {
       "pass if allowed hours and self study are considered" in {
         assert(
-          workloadValidator
-            .validate((ModuleWorkload(10, 10, 0, 0, 10, 0), 2, Set(30)))
-            .value == ModuleWorkload(10, 10, 0, 0, 10, 0)
+          workload(ModuleWorkload(10, 10, 0, 0, 10, 0), 2, Set(30)).value == ModuleWorkload(10, 10, 0, 0, 10, 0)
         )
         assert(
-          workloadValidator
-            .validate((ModuleWorkload(60, 0, 0, 0, 0, 0), 2, Set(30)))
-            .value == ModuleWorkload(60, 0, 0, 0, 0, 0)
+          workload(ModuleWorkload(60, 0, 0, 0, 0, 0), 2, Set(30)).value == ModuleWorkload(60, 0, 0, 0, 0, 0)
         )
         assert(
-          workloadValidator
-            .validate((ModuleWorkload(50, 0, 0, 0, 0, 0), 2, Set(25, 30)))
-            .value == ModuleWorkload(50, 0, 0, 0, 0, 0)
+          workload(ModuleWorkload(50, 0, 0, 0, 0, 0), 2, Set(25, 30)).value == ModuleWorkload(50, 0, 0, 0, 0, 0)
         )
         assert(
-          workloadValidator
-            .validate((ModuleWorkload(50, 0, 0, 0, 0, 0), 2, Set.empty))
-            .value == ModuleWorkload(50, 0, 0, 0, 0, 0)
+          workload(ModuleWorkload(50, 0, 0, 0, 0, 0), 2, Set.empty).value == ModuleWorkload(50, 0, 0, 0, 0, 0)
         )
-        assert(workloadValidator.validate((ModuleWorkload(60, 0, 0, 0, 0, 0), 2, Set(25, 30))).isLeft)
-        assert(workloadValidator.validate((ModuleWorkload(65, 0, 0, 0, 0, 0), 2, Set(30))).isLeft)
+        assert(workload(ModuleWorkload(60, 0, 0, 0, 0, 0), 2, Set(25, 30)).isLeft)
+        assert(workload(ModuleWorkload(65, 0, 0, 0, 0, 0), 2, Set(30)).isLeft)
       }
     }
 
     "validating po optionals" should {
       "pass if modules can be found" in {
         assert(
-          poOptionalValidator(lookup)
-            .validate(List(poOpt(m1.id)))
-            .value == List(
+          optionalPos(lookup)(List(poOpt(m1.id))).value == List(
             ModulePOOptional(sp, None, m1, partOfCatalog = false, Nil)
           )
         )
         assert(
-          poOptionalValidator(lookup)
-            .validate(List(poOpt(m1.id), poOpt(m2.id)))
-            .value == List(
+          optionalPos(lookup)(List(poOpt(m1.id), poOpt(m2.id))).value == List(
             ModulePOOptional(sp, None, m1, partOfCatalog = false, Nil),
             ModulePOOptional(sp, None, m2, partOfCatalog = false, Nil)
           )
         )
-        assert(poOptionalValidator(lookup).validate(Nil).value == Nil)
+        assert(optionalPos(lookup)(Nil).value == Nil)
       }
 
       "fail if modules cant be found" in {
         val random = UUID.randomUUID
         assert(
-          poOptionalValidator(lookup)
-            .validate(List(poOpt(m1.id), poOpt(random)))
-            .left
-            .value == List(s"module in 'po optional' not found: $random")
+          optionalPos(lookup)(List(poOpt(m1.id), poOpt(random))).left.value == List(
+            s"module in 'po optional' not found: $random"
+          )
         )
       }
 
       "handle pos validation" in {
         val random = UUID.randomUUID
         assert(
-          posValidator(lookup)
-            .validate(ParsedPOs(Nil, List(poOpt(m1.id))))
-            .value == ModulePOs(
+          pos(lookup)(ParsedPOs(Nil, List(poOpt(m1.id)))).value == ModulePOs(
             Nil,
             List(ModulePOOptional(sp, None, m1, partOfCatalog = false, Nil))
           )
         )
         assert(
-          posValidator(lookup)
-            .validate(ParsedPOs(Nil, Nil))
-            .value == ModulePOs(Nil, Nil)
+          pos(lookup)(ParsedPOs(Nil, Nil)).value == ModulePOs(Nil, Nil)
         )
         assert(
-          posValidator(lookup)
-            .validate(ParsedPOs(Nil, List(poOpt(random))))
-            .left
-            .value == List(s"module in 'po optional' not found: $random")
+          pos(lookup)(ParsedPOs(Nil, List(poOpt(random)))).left.value == List(
+            s"module in 'po optional' not found: $random"
+          )
         )
       }
     }
 
     "validating module relations" should {
       "skip if there is no module relation" in {
-        assert(moduleRelationValidator(m3.id, lookup, ModuleRelationGraph.empty).validate(None).value.isEmpty)
+        assert(moduleRelation(m3.id, lookup, ModuleRelationGraph.empty)(None).value.isEmpty)
       }
 
       "pass if children are found" in {
         assert(
-          moduleRelationValidator(m3.id, lookup, ModuleRelationGraph.empty)
-            .validate(Some(NonEmptyList.of(m1.id, m2.id)))
-            .value
-            .value == ModuleRelation(NonEmptyList.of(m1, m2))
+          moduleRelation(m3.id, lookup, ModuleRelationGraph.empty)(
+            Some(NonEmptyList.of(m1.id, m2.id))
+          ).value.value == ModuleRelation(NonEmptyList.of(m1, m2))
         )
       }
 
       "fail if one child is not found" in {
         val random = UUID.randomUUID
         assert(
-          moduleRelationValidator(m3.id, lookup, ModuleRelationGraph.empty)
-            .validate(Some(NonEmptyList.of(m1.id, random)))
-            .left
-            .value == List(s"module in 'module relation' not found: $random")
+          moduleRelation(m3.id, lookup, ModuleRelationGraph.empty)(
+            Some(NonEmptyList.of(m1.id, random))
+          ).left.value == List(s"module in 'module relation' not found: $random")
+        )
+      }
+
+      "report graph errors before missing children" in {
+        val missing  = UUID.randomUUID
+        val children = Some(NonEmptyList.of(m1.id, missing))
+        val result   = moduleRelation(m1.id, lookup, ModuleRelationGraph.empty)(children)
+
+        assert(
+          result.left.value == List(
+            s"module relation must not reference itself: ${m1.id}",
+            s"module in 'module relation' not found: $missing"
+          )
         )
       }
 
       "reject self relations" in {
-        val result = moduleRelationGraphValidator(m1.id, ModuleRelationGraph.empty)
-          .validate(Some(NonEmptyList.one(m1.id)))
+        val result = moduleRelationGraph(m1.id, ModuleRelationGraph.empty)(Some(NonEmptyList.one(m1.id)))
 
         assert(result.left.value == List(s"module relation must not reference itself: ${m1.id}"))
       }
 
       "reject duplicate children" in {
-        val result = moduleRelationGraphValidator(m1.id, ModuleRelationGraph.empty)
-          .validate(Some(NonEmptyList.of(m2.id, m2.id)))
+        val result = moduleRelationGraph(m1.id, ModuleRelationGraph.empty)(Some(NonEmptyList.of(m2.id, m2.id)))
 
         assert(result.left.value == List(s"module relation contains duplicate children: ${m2.id}"))
       }
 
       "reject children with multiple parents" in {
-        val result = moduleRelationGraphValidator(m2.id, relationGraph(m1.id -> Set(m3.id)))
-          .validate(Some(NonEmptyList.one(m3.id)))
+        val result  = moduleRelationGraph(m2.id, relationGraph(m1.id -> Set(m3.id)))(Some(NonEmptyList.one(m3.id)))
         val parents = List(m1.id, m2.id).sortBy(_.toString)
 
         assert(
@@ -474,25 +421,23 @@ final class MetadataValidatorSpec extends AnyWordSpec with EitherValues with Opt
       }
 
       "reject modules that are both parent and child" in {
-        val result = moduleRelationGraphValidator(m2.id, relationGraph(m1.id -> Set(m2.id)))
-          .validate(Some(NonEmptyList.one(m3.id)))
+        val result = moduleRelationGraph(m2.id, relationGraph(m1.id -> Set(m2.id)))(Some(NonEmptyList.one(m3.id)))
 
         assert(result.left.value == List(s"modules cannot be both parent and child: ${m2.id}"))
       }
 
       "reject children that are already parents" in {
-        val result = moduleRelationGraphValidator(m1.id, relationGraph(m2.id -> Set(m3.id)))
-          .validate(Some(NonEmptyList.one(m2.id)))
+        val result = moduleRelationGraph(m1.id, relationGraph(m2.id -> Set(m3.id)))(Some(NonEmptyList.one(m2.id)))
 
         assert(result.left.value == List(s"modules cannot be both parent and child: ${m2.id}"))
       }
 
       "replace the previous relation of the validated module" in {
         val replacement = UUID.randomUUID
-        val result      = moduleRelationGraphValidator(
+        val result      = moduleRelationGraph(
           m1.id,
           relationGraph(m1.id -> Set(m3.id), m2.id -> Set(m3.id))
-        ).validate(Some(NonEmptyList.one(replacement)))
+        )(Some(NonEmptyList.one(replacement)))
 
         assert(result.value == Some(NonEmptyList.one(replacement)))
       }
