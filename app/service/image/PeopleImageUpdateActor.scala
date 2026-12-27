@@ -6,6 +6,7 @@ import scala.collection.parallel.CollectionConverters.seqIsParallelizable
 import scala.concurrent.blocking
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.util.control.NonFatal
 import scala.util.Failure
 import scala.util.Success
 
@@ -41,10 +42,19 @@ final class PeopleImageUpdateActor @Inject() (
       val browser = JsoupBrowser()
       val request = for {
         people <- repo.allPeople()
-        images = people.par
-          .flatMap(person => person.websiteUrl.flatMap(extractImage(person.id, _, browser)))
+        websites         = people.flatMap(person => person.websiteUrl.map(person.id -> _))
+        (failed, images) = websites.par
+          .map { (personId, websiteUrl) =>
+            try Right(extractImage(personId, websiteUrl, browser))
+            catch {
+              case NonFatal(e) =>
+                logger.error(s"failed to update image for $personId", e)
+                Left(personId)
+            }
+          }
           .toList
-        count <- repo.replaceImages(images)
+          .partitionMap(identity)
+        count <- repo.replaceImages(images.flatten, failed)
       } yield count.getOrElse(0)
 
       request.onComplete {
