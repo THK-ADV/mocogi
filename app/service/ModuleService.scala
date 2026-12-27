@@ -8,6 +8,7 @@ import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
+import database.repo.CreatedModuleRepository
 import database.repo.ModuleRepository
 import models.core.Specialization
 import models.MetadataProtocol
@@ -20,7 +21,7 @@ import play.api.libs.json.*
 @Singleton
 final class ModuleService @Inject() (
     private val repo: ModuleRepository,
-    private val moduleCreationService: ModuleCreationService,
+    private val createdModuleRepo: CreatedModuleRepository,
     private val moduleCompanionService: ModuleCompanionService,
     private implicit val ctx: ExecutionContext
 ) {
@@ -33,7 +34,7 @@ final class ModuleService @Inject() (
 
   def allModuleCoreWithRelations(): Future[(Seq[ModuleCore], Map[UUID, Set[UUID]])] = repo.allModuleCoreWithRelations()
 
-  def allNewlyCreated(): Future[Seq[ModuleCore]] = moduleCreationService.allAsModuleCore()
+  def allNewlyCreated(): Future[Seq[ModuleCore]] = createdModuleRepo.allAsModuleCore()
 
   def allMetadata(): Future[Seq[(Option[UUID], MetadataProtocol)]] =
     repo.all().map(_.map { case (module, _) => (module.id, module.metadata) })
@@ -41,7 +42,7 @@ final class ModuleService @Inject() (
   def allGenericModulesWithPOs(): Future[Seq[(ModuleCore, Seq[String])]] = repo.allGenericModulesWithPOs()
 
   def allNewlyCreatedGenericModulesWithPOs(): Future[Seq[(ModuleCore, Seq[String])]] =
-    moduleCreationService.allGenericWithPOsAsModuleCore()
+    createdModuleRepo.allGenericWithPOsAsModuleCore()
 
   def allFromPO(po: String | Specialization, activeOnly: Boolean): Future[Seq[(ModuleProtocol, LocalDateTime)]] =
     repo.allFromPO(po, activeOnly)

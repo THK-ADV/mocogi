@@ -10,7 +10,6 @@ import scala.concurrent.Future
 import database.repo.core.IdentityRepository
 import database.repo.CreatedModuleRepository
 import models.CreatedModule
-import models.ModuleCore
 import models.ModuleUpdatePermissionType
 
 @Singleton
@@ -31,10 +30,6 @@ final class ModuleCreationService @Inject() (
 
   def createManyWithPermissions(modules: List[CreatedModule]): Future[Unit] =
     Future.sequence(modules.map(createOrUpdateWithPermissions)).map(_ => ())
-
-  def allAsModuleCore(): Future[Seq[ModuleCore]] = repo.allAsModuleCore()
-
-  def allGenericWithPOsAsModuleCore(): Future[Seq[(ModuleCore, Seq[String])]] = repo.allGenericWithPOsAsModuleCore()
 
   def deleteMany(modules: Seq[UUID]): Future[Int] = repo.delete(modules)
 }
