@@ -6,6 +6,7 @@ import java.security.KeyFactory
 import java.security.PublicKey
 import java.util.Base64
 import javax.inject.Inject
+import javax.inject.Singleton
 
 import scala.concurrent.duration.*
 import scala.concurrent.ExecutionContext
@@ -25,6 +26,7 @@ import play.api.libs.json.*
 import play.api.libs.ws.WSClient
 
 /** JWT-based authorization that verifies tokens against Keycloak's JWKS endpoint. */
+@Singleton
 final class JwtAuthorization @Inject() (
     ws: WSClient,
     cache: AsyncCacheApi,
@@ -34,6 +36,10 @@ final class JwtAuthorization @Inject() (
 
   private val cacheKey = "keycloak-jwks"
   private val cacheTtl = 1.hour
+
+  private val fetchInterval = 10.seconds
+  private var nextFetch     = Deadline.now
+  private var latestFetch   = Future.successful(Seq.empty[JsObject])
 
   private def issuer  = config.issuer
   private def jwksUrl = config.jwksUrl
@@ -69,25 +75,39 @@ final class JwtAuthorization @Inject() (
       Json.parse(claim.content).as[JsObject]
     }
 
-  /** Retrieves the RSA public key for the given key ID from the cached JWKS. */
+  /** Retrieves the RSA public key for the given key ID, fetching the JWKS again if the cached one lacks it. */
   private def getPublicKey(kid: String): Future[PublicKey] =
-    getJwks().map { jwks =>
-      val key = (jwks \ "keys")
-        .as[Seq[JsObject]]
-        .find(k => (k \ "kid").asOpt[String].contains(kid))
-        .getOrElse(throw Exception(s"Key with kid=$kid not found in JWKS"))
+    for {
+      cached <- cache.get[Seq[JsObject]](cacheKey)
+      key    <- cached.flatMap(findKey(_, kid)) match {
+        case Some(key) => Future.successful(key)
+        case None      =>
+          fetchJwks().map(findKey(_, kid).getOrElse(throw Exception(s"Key with kid=$kid not found in JWKS")))
+      }
+    } yield buildRsaPublicKey((key \ "n").as[String], (key \ "e").as[String])
 
-      val n = (key \ "n").as[String]
-      val e = (key \ "e").as[String]
+  private def findKey(jwks: Seq[JsObject], kid: String): Option[JsObject] =
+    jwks.find(k => (k \ "kid").asOpt[String].contains(kid))
 
-      buildRsaPublicKey(n, e)
+  /**
+   * Fetches and caches the keys from Keycloak's well-known endpoint. All callers within `fetchInterval` share one
+   * request, even if it failed, since the key ID of a token is not verified and can be made up.
+   */
+  private def fetchJwks(): Future[Seq[JsObject]] =
+    synchronized {
+      if nextFetch.isOverdue() then {
+        nextFetch = fetchInterval.fromNow
+        latestFetch = for {
+          response <- ws.url(jwksUrl).get()
+          jwks = {
+            if response.status != 200 then throw Exception(s"Fetching the JWKS failed with status ${response.status}")
+            (response.json \ "keys").as[Seq[JsObject]]
+          }
+          _ <- cache.set(cacheKey, jwks, cacheTtl)
+        } yield jwks
+      }
+      latestFetch
     }
-
-  /** Returns the cached JWKS or fetches it from Keycloak if not cached. */
-  private def getJwks(): Future[JsValue] = cache.getOrElseUpdate(cacheKey, cacheTtl)(fetchJwks())
-
-  /** Fetches the JWKS from Keycloak's well-known endpoint. */
-  private def fetchJwks(): Future[JsValue] = ws.url(jwksUrl).get().map(_.json)
 
   /** Converts Base64URL-encoded RSA components into a Java PublicKey. */
   private def buildRsaPublicKey(n: String, e: String): PublicKey = {
