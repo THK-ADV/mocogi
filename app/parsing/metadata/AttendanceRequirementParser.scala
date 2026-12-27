@@ -2,8 +2,7 @@ package parsing.metadata
 
 import models.AttendanceRequirement
 import parser.Parser
-import parser.Parser.prefixTo
-import parser.Parser.skipFirst
+import parser.Parser.prefix
 import parser.Parser.zeroOrMoreSpaces
 import parser.ParserOps.P0
 import parser.ParserOps.P2
@@ -16,7 +15,8 @@ object AttendanceRequirementParser {
   def absenceKey = "absence"
 
   private[parsing] def parser: Parser[AttendanceRequirement] =
-    skipFirst(prefixTo(s"$key:").skip(zeroOrMoreSpaces))
+    prefix(s"$key:")
+      .skip(zeroOrMoreSpaces)
       .take(singleLineStringForKey(minKey))
       .skip(zeroOrMoreSpaces)
       .zip(singleLineStringForKey(reasonKey))
