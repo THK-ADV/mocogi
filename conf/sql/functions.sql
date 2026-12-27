@@ -92,7 +92,8 @@ CREATE OR REPLACE FUNCTION modules.resolve_prereqs(prerequisites jsonb)
     ELSE
       jsonb_build_object('text', prerequisites -> 'text', 'modules', coalesce((
           SELECT
-            jsonb_agg(modules.module_to_json_short(module))
+            jsonb_agg(modules.module_to_json_short(module)
+          ORDER BY module.title, module.id)
           FROM jsonb_array_elements_text(prerequisites -> 'modules') AS arr(mid)
           JOIN modules.module ON module.id = arr.mid::uuid), '[]'::jsonb))
     END;
@@ -108,8 +109,10 @@ CREATE OR REPLACE FUNCTION modules.resolve_responsibilities(module_id uuid)
   STABLE
   AS $$
   SELECT
-    coalesce(jsonb_agg(modules.identity_to_json(i) || jsonb_build_object('imageUrl', pi.image_url)) FILTER(WHERE mr.responsibility_type = 'module_management'), '[]'::jsonb) AS module_management,
-    coalesce(jsonb_agg(modules.identity_to_json(i) || jsonb_build_object('imageUrl', pi.image_url)) FILTER(WHERE mr.responsibility_type = 'lecturer'), '[]'::jsonb) AS lecturer
+    coalesce(jsonb_agg(modules.identity_to_json(i) || jsonb_build_object('imageUrl', pi.image_url)
+      ORDER BY i.lastname, i.firstname, i.id) FILTER(WHERE mr.responsibility_type = 'module_management'), '[]'::jsonb) AS module_management,
+    coalesce(jsonb_agg(modules.identity_to_json(i) || jsonb_build_object('imageUrl', pi.image_url)
+      ORDER BY i.lastname, i.firstname, i.id) FILTER(WHERE mr.responsibility_type = 'lecturer'), '[]'::jsonb) AS lecturer
   FROM
     modules.module_responsibility AS mr
     JOIN core.identity AS i ON i.id = mr.identity
@@ -128,9 +131,10 @@ CREATE OR REPLACE FUNCTION modules.resolve_assessment_methods(module_id uuid)
   SELECT
     coalesce(jsonb_agg(jsonb_build_object('id', am.id, 'label', am.de_label, 'source', am.source, 'percentage', mam.percentage, 'preconditions', coalesce((
             SELECT
-              jsonb_agg(pre_am.de_label)
+              jsonb_agg(pre_am.de_label ORDER BY pre_am.de_label)
             FROM unnest(mam.precondition) AS pre_id(id)
-            JOIN core.assessment_method AS pre_am ON pre_am.id = pre_id.id), '[]'::jsonb))), '[]'::jsonb)
+            JOIN core.assessment_method AS pre_am ON pre_am.id = pre_id.id), '[]'::jsonb))
+    ORDER BY am.de_label, am.id), '[]'::jsonb)
   FROM
     modules.module_assessment_method AS mam
     JOIN core.assessment_method AS am ON am.id = mam.assessment_method
@@ -151,7 +155,8 @@ CREATE OR REPLACE FUNCTION modules.resolve_po_relationships(module_id uuid)
     -- PO Mandatory
     coalesce((
       SELECT
-        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpm.recommended_semester, 'studyProgramId', sp.id))
+        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpm.recommended_semester, 'studyProgramId', sp.id)
+      ORDER BY po.id, spec.id, mpm.recommended_semester)
       FROM modules.module_po_mandatory AS mpm
       JOIN core.po ON po.id = mpm.po
         AND po.date_from <= now()
@@ -165,7 +170,8 @@ CREATE OR REPLACE FUNCTION modules.resolve_po_relationships(module_id uuid)
     -- PO Optional
     coalesce((
       SELECT
-        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpo.recommended_semester, 'instanceOf', modules.module_to_json_short(inst_mod), 'studyProgramId', sp.id))
+        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpo.recommended_semester, 'instanceOf', modules.module_to_json_short(inst_mod), 'studyProgramId', sp.id)
+        ORDER BY po.id, spec.id, inst_mod.id, mpo.recommended_semester)
       FROM modules.module_po_optional AS mpo
       JOIN core.po ON po.id = mpo.po
         AND po.date_from <= now()
