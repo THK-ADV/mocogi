@@ -151,7 +151,8 @@ CREATE OR REPLACE FUNCTION modules.resolve_po_relationships(module_id uuid)
     -- PO Mandatory
     coalesce((
       SELECT
-        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpm.recommended_semester, 'studyProgramId', sp.id))
+        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpm.recommended_semester, 'studyProgramId', sp.id)
+      ORDER BY po.id, spec.id, mpm.recommended_semester)
       FROM modules.module_po_mandatory AS mpm
       JOIN core.po ON po.id = mpm.po
         AND po.date_from <= now()
@@ -165,7 +166,8 @@ CREATE OR REPLACE FUNCTION modules.resolve_po_relationships(module_id uuid)
     -- PO Optional
     coalesce((
       SELECT
-        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpo.recommended_semester, 'instanceOf', modules.module_to_json_short(inst_mod), 'studyProgramId', sp.id))
+        jsonb_agg(jsonb_build_object('poId', po.id, 'poVersion', po.version, 'poECTSFactor', po.ects_factor, 'studyProgramLabel', sp.de_label, 'studyProgramAbbreviation', sp.abbreviation, 'degree', deg.de_label, 'specializationLabel', spec.label, 'specializationAbbrev', spec.abbreviation, 'recommendedSemester', mpo.recommended_semester, 'instanceOf', modules.module_to_json_short(inst_mod), 'studyProgramId', sp.id)
+        ORDER BY po.id, spec.id, inst_mod.id, mpo.recommended_semester)
       FROM modules.module_po_optional AS mpo
       JOIN core.po ON po.id = mpo.po
         AND po.date_from <= now()
