@@ -12,9 +12,10 @@ import scala.concurrent.Promise
 import git.*
 import git.api.*
 import helper.FakeIdentities
-import models.core.Identity
+import models.ModuleCore
 import org.apache.pekko.util.ByteString
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq as equalTo
 import org.mockito.Mockito.*
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
@@ -44,7 +45,7 @@ final class SoftBigBangServiceSpec extends AnyFunSuite with Matchers with Mockit
   private val currentPreview = CommitId("4" * 40)
   private val committed      = CommitId("5" * 40)
   private val title          = "Soft Big Bang WiSe 26/27 Teil 1"
-  private val author         = fakeIdentities.collectFirst { case p: Identity.Person => p }.get
+  private val author         = ald
   private val contentA       = "reviewed module A"
   private val defaultActions = Seq(GitCommitAction(GitCommitActionType.Update, GitFilePath(moduleA), contentA))
   private val mrUrl          = "https://git.example/modules/-/merge_requests/17"
@@ -69,6 +70,7 @@ final class SoftBigBangServiceSpec extends AnyFunSuite with Matchers with Mockit
     )
     val commits       = mock[GitCommitService]
     val mergeRequests = mock[GitMergeRequestService]
+    val modules       = mock[ModuleService]
     val pipeline      = mock[MetadataPipeline]
 
     when(branches.head(branch)).thenReturn(Future.failed(new GitApiException(404, "Not found")))
@@ -86,7 +88,7 @@ final class SoftBigBangServiceSpec extends AnyFunSuite with Matchers with Mockit
       files,
       commits,
       mergeRequests,
-      mock[ModuleService],
+      modules,
       pipeline,
       GitWebConfig("https://git.example/modules"),
       summon[GitRepositoryConfig],
@@ -128,6 +130,40 @@ final class SoftBigBangServiceSpec extends AnyFunSuite with Matchers with Mockit
 
   private def description(actions: Seq[GitCommitAction]): String =
     actions.map(action => s"- ${action.filePath}").mkString("\n")
+
+  test("title increments the largest matching part number and ignores unrelated or malformed titles") {
+    val f = new Fixture
+    when(f.mergeRequests.latestTitles(Branch(equalTo(branch.value)), any[String])).thenAnswer {
+      (invocation: org.mockito.invocation.InvocationOnMock) =>
+        val prefix = invocation.getArgument[String](1)
+        Future.successful(List(s"${prefix}9", s"${prefix}12", s"${prefix}3", s"${prefix}80 extra", "Other Teil 40"))
+    }
+
+    (await(f.service.title()) should fullyMatch).regex("""Soft Big Bang (WiSe \d{2}/\d{2}|SoSe \d{2}) Teil 13""")
+    verifyNoInteractions(f.commits, f.branches)
+  }
+
+  test("changes prefers published modules over drafts and includes new and unknown modules") {
+    val f       = new Fixture
+    val live    = ModuleCore(moduleA, "Published", "P")
+    val created = ModuleCore(moduleB, "Created", "C")
+    val added   = modified(moduleB).copy(newFile = true)
+    val deleted = modified(moduleC).copy(deletedFile = true)
+    when(f.repository.compare(main, preview)).thenReturn(Future.successful(List(modified(moduleA), added, deleted)))
+    when(f.modules.allModuleCore()).thenReturn(Future.successful(Seq(live)))
+    when(f.modules.allNewlyCreated()).thenReturn(Future.successful(Seq(live.copy(title = "Draft"), created)))
+
+    await(f.service.changes()) shouldBe ((
+      main,
+      preview,
+      List(
+        (moduleA, Some(live), ModuleChange.Modified, modified(moduleA)),
+        (moduleB, Some(created), ModuleChange.Added, added),
+        (moduleC, None, ModuleChange.Deleted, deleted)
+      )
+    ))
+    f.verifyNoWrites()
+  }
 
   test("unchanged revisions publish the reviewed file exactly once without redundant comparisons") {
     val f = new Fixture
