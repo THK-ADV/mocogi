@@ -59,32 +59,14 @@ final class SemesterSpec extends AnyWordSpec with Matchers {
 
   "Semester ordering" should {
 
-    "order by year first" in {
-      Ordering[Semester].compare(
-        Semester.winter(2024),
-        Semester.summer(2025)
-      ) should be < 0
-    }
-
-    "place wise after sose within the same year" in {
-      Ordering[Semester].compare(
-        Semester.winter(2025),
-        Semester.summer(2025)
-      ) should be > 0
-    }
-
-    "place sose before wise within the same year" in {
-      Ordering[Semester].compare(
-        Semester.summer(2025),
-        Semester.winter(2025)
-      ) should be < 0
-    }
-
-    "treat identical semesters as equal" in {
-      Ordering[Semester].compare(
-        Semester.summer(2025),
-        Semester.summer(2025)
-      ) shouldBe 0
+    "compare semesters chronologically in both directions" in {
+      val summer   = Semester.summer(2025)
+      val winter   = Semester.winter(2025)
+      val ordering = Ordering[Semester]
+      ordering.compare(Semester.winter(2024), summer) should be < 0
+      ordering.compare(winter, summer) should be > 0
+      ordering.compare(summer, winter) should be < 0
+      ordering.compare(summer, Semester.summer(2025)) shouldBe 0
     }
 
     "sort a mixed list chronologically" in {
@@ -117,96 +99,35 @@ final class SemesterSpec extends AnyWordSpec with Matchers {
       end shouldBe LocalDate.of(2026, Month.SEPTEMBER, 1).atStartOfDay
     }
 
-    // This is the partition invariant: consecutive semesters must share
-    // identical boundaries, otherwise PostgreSQL range partitions get
-    // gaps/overlaps and inserts near the boundary fail.
-    "share the boundary between wise and the following sose" in {
-      val (_, wiseEnd)   = Semester.dateRange("wise_2025")
-      val (soseStart, _) = Semester.dateRange("sose_2026")
-      wiseEnd shouldBe soseStart
-    }
-
-    "share the boundary between sose and the following wise" in {
-      val (_, soseEnd)   = Semester.dateRange("sose_2026")
-      val (wiseStart, _) = Semester.dateRange("wise_2026")
-      soseEnd shouldBe wiseStart
-    }
-
-    "keep boundaries aligned across several consecutive semesters" in {
-      val ids = List(
-        "sose_2025",
-        "wise_2025",
-        "sose_2026",
-        "wise_2026",
-        "sose_2027"
-      )
+    "keep PostgreSQL range partitions aligned across consecutive semesters" in {
+      val ids    = List("sose_2025", "wise_2025", "sose_2026", "wise_2026", "sose_2027")
       val ranges = ids.map(Semester.dateRange)
-      ranges.sliding(2).foreach {
-        case Seq((_, prevEnd), (nextStart, _)) =>
-          prevEnd shouldBe nextStart
-        case _ => fail("unexpected window size")
-      }
+      ranges.init.map(_._2) shouldBe ranges.tail.map(_._1)
     }
   }
 
-  "Semester.of" should {
-
-    "return summer for months March to August" in {
-      Semester.of(LocalDate.of(2026, Month.MARCH, 1)).id shouldBe "sose_2026"
-      Semester.of(LocalDate.of(2026, Month.AUGUST, 31)).id shouldBe "sose_2026"
-    }
-
-    "return the previous year's winter for January and February" in {
-      Semester.of(LocalDate.of(2026, Month.JANUARY, 15)).id shouldBe "wise_2025"
-      Semester.of(LocalDate.of(2026, Month.FEBRUARY, 28)).id shouldBe "wise_2025"
-    }
-
-    "return the current year's winter for September to December" in {
-      Semester.of(LocalDate.of(2026, Month.SEPTEMBER, 1)).id shouldBe "wise_2026"
-      Semester.of(LocalDate.of(2026, Month.DECEMBER, 31)).id shouldBe "wise_2026"
-    }
-  }
-
-  "Semester.next" should {
-
-    "return the current year's winter when in summer (March to August)" in {
-      Semester.next(LocalDate.of(2026, Month.MARCH, 1)).id shouldBe "wise_2026"
-      Semester.next(LocalDate.of(2026, Month.AUGUST, 1)).id shouldBe "wise_2026"
-    }
-
-    "return the next year's summer for September to December" in {
-      Semester.next(LocalDate.of(2026, Month.SEPTEMBER, 1)).id shouldBe "sose_2027"
-      Semester.next(LocalDate.of(2026, Month.DECEMBER, 31)).id shouldBe "sose_2027"
-    }
-
-    "return the current year's summer for January and February" in {
-      Semester.next(LocalDate.of(2026, Month.JANUARY, 15)).id shouldBe "sose_2026"
-      Semester.next(LocalDate.of(2026, Month.FEBRUARY, 28)).id shouldBe "sose_2026"
-    }
-
-    "always return the semester following the current one" in {
-      val dates = List(
-        LocalDate.of(2026, Month.JANUARY, 10),
-        LocalDate.of(2026, Month.MAY, 10),
-        LocalDate.of(2026, Month.OCTOBER, 10)
+  "Semester.of, next and currentAndNext" should {
+    for (first, last, current, next) <- List(
+        ("2025-01-01", "2025-02-28", "wise_2024", "sose_2025"),
+        ("2025-03-01", "2025-08-31", "sose_2025", "wise_2025"),
+        ("2025-09-01", "2026-02-28", "wise_2025", "sose_2026"),
+        ("2026-03-01", "2026-08-31", "sose_2026", "wise_2026"),
+        ("2026-09-01", "2026-12-31", "wise_2026", "sose_2027")
       )
-      dates.foreach { d =>
-        val current = Semester.of(d)
-        val nxt     = Semester.next(d)
-        Ordering[Semester].compare(nxt, current) should be > 0
+    do
+      s"return $current followed by $next from $first through $last" in {
+        val end = LocalDate.parse(last)
+        Iterator.iterate(LocalDate.parse(first))(_.plusDays(1)).takeWhile(!_.isAfter(end)).foreach { date =>
+          withClue(date) {
+            val semester  = Semester.of(date)
+            val following = Semester.next(date)
+            semester.id shouldBe current
+            following.id shouldBe next
+            Ordering[Semester].compare(following, semester) should be > 0
+            Semester.currentAndNext(date).map(_.id) shouldBe List(current, next)
+          }
+        }
       }
-    }
-  }
-
-  "Semester.currentAndNext" should {
-
-    "return the current semester followed by the next one" in {
-      val date = LocalDate.of(2026, Month.MAY, 1)
-      Semester.currentAndNext(date).map(_.id) shouldBe List(
-        "sose_2026",
-        "wise_2026"
-      )
-    }
   }
 
   "Semester JSON writes" should {
