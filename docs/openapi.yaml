@@ -648,7 +648,9 @@ paths:
     put:
       tags: [Module reviews]
       summary: Approve or reject reviews
-      description: The user must have a pending review among `reviews`, unless admin.
+      description: >-
+        The user must be responsible for all `reviews`, unless admin. A decision is final, but can be repeated while the
+        merge request is still open because GitLab failed.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2487,7 +2489,9 @@ components:
           properties: { approved: { type: integer }, needed: { type: integer } }
         studyProgram: { $ref: "#/components/schemas/IDLabel" }
         degree: { $ref: "#/components/schemas/Degree" }
-        canReview: { type: boolean }
+        canReview:
+          type: boolean
+          description: Whether the review is pending, or its decision must be repeated because GitLab failed
     ModuleReview:
       type: object
       properties:

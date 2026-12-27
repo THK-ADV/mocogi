@@ -33,6 +33,7 @@ final class ModuleReviewRepository @Inject() (
     implicit val ctx: ExecutionContext
 ) extends HasDatabaseConfigProvider[JdbcProfile] {
 
+  import database.table.mergeRequestStatusColumnType
   import database.table.moduleReviewStatusColumnType
   import database.table.universityRoleColumnType
   import profile.api.*
@@ -55,13 +56,23 @@ final class ModuleReviewRepository @Inject() (
   def getStatusByModule(moduleId: UUID): Future[Seq[ModuleReviewStatus]] =
     db.run(tableQuery.filter(_.moduleDraft === moduleId).map(_.status).result)
 
-  def update(ids: List[UUID], status: ModuleReviewStatus, comment: Option[String], person: String): Future[Int] =
-    db.run(
-      tableQuery
-        .filter(_.id.inSet(ids))
-        .map(a => (a.status, a.comment, a.respondedBy, a.respondedAt))
-        .update((status, comment, Some(person), Some(LocalDateTime.now)))
-    )
+  /**
+   * Stores the decision for all reviews, or fails without changes if one of them has the opposite decision. Repeating
+   * a decision is allowed, so that a failed update of the merge request can be retried, and keeps the first one.
+   */
+  def update(ids: List[UUID], status: ModuleReviewStatus, comment: Option[String], person: String): Future[Unit] = {
+    val reviews = tableQuery.filter(_.id.inSet(ids))
+    val update  = reviews
+      .filter(_.isPending)
+      .map(a => (a.status, a.comment, a.respondedBy, a.respondedAt))
+      .update((status, comment, Some(person), Some(LocalDateTime.now)))
+      .andThen(reviews.filter(_.status === status).length.result)
+      .flatMap { decided =>
+        if decided == ids.distinct.size then DBIO.successful(())
+        else DBIO.failed(new Exception(s"reviews ($ids) can not be ${status.id}, some are missing or already decided"))
+      }
+    db.run(update.transactionally)
+  }
 
   def getAtomicByModule(moduleId: UUID): Future[Seq[ModuleReview.Atomic]] =
     db.run(
@@ -163,7 +174,8 @@ final class ModuleReviewRepository @Inject() (
             r.studyProgram,
             r.status,
             spp.map(s => (s._2.id, s._2.deLabel, s._2.enLabel, s._3)),
-            r.id
+            r.id,
+            d.mergeRequestStatus
           )
       }
       .distinctOn(a => (a._1, a._4, a._5, a._6))
@@ -186,14 +198,16 @@ final class ModuleReviewRepository @Inject() (
     getAllReviews0(spp)
   }
 
-  def hasPendingReview(reviewIds: List[UUID], person: String): Future[Boolean] =
+  /** Whether the person is responsible for all reviews, and none of them has a decision other than `status`. */
+  def canDecide(reviewIds: List[UUID], person: String, status: ModuleReviewStatus): Future[Boolean] =
     if reviewIds.isEmpty then Future.successful(true)
     else {
       val spp   = studyProgramPersonRepository.directorsQuery(person).map(_._1)
       val query = tableQuery
         .join(spp)
         .on((r, spp) =>
-          r.studyProgram === spp.studyProgram && r.role === spp.role && r.id.inSet(reviewIds) && r.isPending
+          r.studyProgram === spp.studyProgram && r.role === spp.role && r.id.inSet(reviewIds) &&
+            (r.isPending || r.status === status)
         )
         .map(_._1.id)
         .distinct
