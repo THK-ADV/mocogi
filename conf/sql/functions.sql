@@ -62,7 +62,7 @@ CREATE OR REPLACE FUNCTION modules.identity_to_json(i core.identity)
   AS $$
   SELECT
     CASE WHEN i.kind = 'person' THEN
-      jsonb_build_object('id', i.id, 'kind', i.kind, 'title', i.title, 'lastname', i.lastname, 'firstname', i.firstname, 'faculties', i.faculties, 'isActive', i.is_active, 'websiteUrl', i.website_url, 'abbreviation', i.abbreviation, 'employmentType', i.employment_type)
+      jsonb_build_object('id', i.id, 'kind', i.kind, 'title', i.title, 'lastname', i.lastname, 'firstname', i.firstname, 'faculties', coalesce(i.faculties, '{}'), 'isActive', i.is_active, 'websiteUrl', i.website_url, 'abbreviation', i.abbreviation, 'employmentType', i.employment_type)
     ELSE
       -- other kinds are 'group' or 'unknown'
       jsonb_build_object('id', i.id, 'title', i.title, 'isActive', i.is_active, 'kind', i.kind)
