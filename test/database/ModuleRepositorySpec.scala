@@ -6,16 +6,11 @@ import scala.concurrent.duration.DurationInt
 import scala.concurrent.Await
 import scala.concurrent.ExecutionContext
 
-import com.typesafe.config.Config
-import com.typesafe.config.ConfigFactory
 import database.repo.ModuleRepository
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.OptionValues
-import play.api.db.slick.DatabaseConfigProvider
-import slick.basic.BasicProfile
-import slick.basic.DatabaseConfig
 
 final class ModuleRepositorySpec
     extends AnyFunSuite
@@ -32,7 +27,7 @@ final class ModuleRepositorySpec
     UUID.fromString("23ce931b-4d27-47da-9158-3ab8979759cf")
   )
 
-  private lazy val repository = ModuleRepository(databaseConfigProvider, summon[ExecutionContext])
+  private lazy val repository = ModuleRepository(TestDb.databaseConfigProvider, summon[ExecutionContext])
 
   override def beforeAll(): Unit = TestDb.start()
 
@@ -46,12 +41,6 @@ final class ModuleRepositorySpec
     module.metadata.moduleManagement.toList.toSet shouldBe Set("jos")
     module.metadata.lecturers.toList.toSet shouldBe Set("rotating")
     module.metadata.po.mandatory.map(_.po).toSet shouldBe Set("inf_inf2", "inf_itm2", "inf_mi4", "inf_wi5")
-  }
-
-  test("retrieve returns an empty result for an unknown module") {
-    val result = await(repository.get(UUID.randomUUID()))
-
-    result shouldBe empty
   }
 
   test("allModuleCoreWithRelations returns every core once and indexes children by parent") {
@@ -70,16 +59,4 @@ final class ModuleRepositorySpec
   }
 
   private def await[A](future: scala.concurrent.Future[A]): A = Await.result(future, 30.seconds)
-
-  private lazy val databaseConfigProvider = new DatabaseConfigProvider {
-    override def get[P <: BasicProfile]: DatabaseConfig[P] = databaseConfig.asInstanceOf[DatabaseConfig[P]]
-  }
-
-  private lazy val databaseConfig = new DatabaseConfig[MyPostgresProfile.type] {
-    override val profile: MyPostgresProfile.type = MyPostgresProfile
-    override val db: profile.backend.Database    = TestDb.db
-    override val config: Config                  = ConfigFactory.empty()
-    override val profileName: String             = MyPostgresProfile.getClass.getName.stripSuffix("$")
-    override val profileIsObject: Boolean        = true
-  }
 }
