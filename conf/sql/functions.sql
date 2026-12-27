@@ -2363,18 +2363,20 @@ coinciding
     entry.series_id,
     entry.id)
 ),
--- crosses lecturers and POs per entry, which the distinct aggregates undo
+-- ROWS FROM pads the shorter list with NULLs. Aggregate each list independently.
 merged AS(
   SELECT
     member.keeper,
     member.plan_draft,
     member."start",
-    coalesce(array_agg(DISTINCT lecturer.id ORDER BY lecturer.id) FILTER(WHERE lecturer.id IS NOT NULL), '{}') AS lecturer,
-    schedule.merged_pos(jsonb_agg(element.value) FILTER(WHERE element.value IS NOT NULL)) AS po
+    coalesce(array_agg(DISTINCT item.lecturer ORDER BY item.lecturer) FILTER(WHERE item.lecturer IS NOT NULL), '{}') AS lecturer,
+    schedule.merged_pos(jsonb_agg(item.po) FILTER(WHERE item.po IS NOT NULL)) AS po
   FROM
     member
-    LEFT JOIN unnest(member.lecturer) lecturer(id) ON TRUE
-    LEFT JOIN jsonb_array_elements(member.po) element ON TRUE
+    LEFT JOIN ROWS
+  FROM(unnest(member.lecturer),
+    jsonb_array_elements(member.po)) AS item(lecturer,
+    po) ON TRUE
   WHERE
     member.size > 1
   GROUP BY
