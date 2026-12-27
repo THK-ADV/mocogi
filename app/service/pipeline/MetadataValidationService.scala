@@ -1,8 +1,8 @@
 package service.pipeline
 
+import cats.syntax.either.*
 import models.Metadata
 import models.ModuleCore
-import ops.bimap
 import parsing.types.Module
 import parsing.types.ModuleContent
 import parsing.types.ParsedMetadata

@@ -9,12 +9,6 @@ extension [A, B](self: Either[A, B]) {
       case Left(a)  => Left(left(a))
       case Right(b) => Right(right(b))
     }
-
-  def mapErr[A1](left: A => A1): Either[A1, B] =
-    self match {
-      case Left(value)  => Left(left(value))
-      case Right(value) => Right(value)
-    }
 }
 
 extension [A](self: Either[Throwable, A]) {
