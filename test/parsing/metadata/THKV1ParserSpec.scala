@@ -91,7 +91,7 @@ class THKV1ParserSpec
     }
 
     "reject invalid metadata before either optional requirement in both grammars" in {
-      val typed = new MetadataCompositeParser(Set(parser)).parser
+      val typed = new MetadataCompositeParser(Set(new THKV1Parser())).parser
       val raw   = parsing.RawModuleParser.metadataParser
       withFile0("test/parsing/res/thkv1metadata1.yaml") { metadata =>
         val attendance = "attendance_requirement:\n  min: 5\n  reason: example\n  absence: example"
