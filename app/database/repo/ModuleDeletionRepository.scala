@@ -41,6 +41,8 @@ final class ModuleDeletionRepository @Inject() (
     val action           = TableQuery[ModuleRelationTable].filter(_.parent === module).map(_.child).result.flatMap { children =>
       moduleRepository.reconcilingExamsAndCourses(children)(
         DBIO.seq(
+          // Same lock order as ModuleReviewRepository.replace
+          moduleDraftQuery.map(_.module).forUpdate.result,
           moduleRepository.deleteRelations(module),
           moduleRepository.deleteDependencies(Seq(module)),
           moduleRepository.tableQuery.filter(_.id === module).delete,

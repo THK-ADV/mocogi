@@ -90,7 +90,7 @@ final class ExamPlanRepository @Inject() (
   /** Planning pool of the exam plan selected by the configuration, see `exams.exam_pool`. */
   def pool(plan: UUID, c: ExamPoolConfig): Future[JsValue] =
     run(ExamPoolConfig.validate(c)) {
-      examPlan(plan, lock = false) >> knownMethods(c) >>
+      examPlan(plan, lock = false) >> knownAssessmentMethods(c.assessmentMethods) >>
         sql"""SELECT exams.exam_pool(${plan.toString}::uuid, ${c.phases}::text[], ${c.assessmentMethods}::text[])"""
           .as[JsValue]
           .head
@@ -108,7 +108,7 @@ final class ExamPlanRepository @Inject() (
     run(ExamPoolConfig.validate(c)) {
       for {
         plan    <- examPlan(planId, lock = true)
-        _       <- knownMethods(c)
+        _       <- knownAssessmentMethods(c.assessmentMethods)
         _       <- persons("available invigilators must be persons", c.availableInvigilators)
         current <- storedConfig(plan)
         _       <-
@@ -327,8 +327,6 @@ final class ExamPlanRepository @Inject() (
       .as[JsValue]
       .headOption
       .map(_.fold(ExamPoolConfig.default(plan.phase))(_.as[ExamPoolConfig]))
-
-  private def knownMethods(c: ExamPoolConfig): DBIO[Unit] = knownAssessmentMethods(c.assessmentMethods)
 
   private def knownAssessmentMethods(methods: List[String]): DBIO[Unit] =
     TableQuery[AssessmentMethodTable]
