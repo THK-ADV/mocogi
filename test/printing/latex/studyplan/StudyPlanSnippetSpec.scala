@@ -13,6 +13,7 @@ import parsing.types.ModuleContent
 import play.api.i18n.DefaultMessagesApi
 import play.api.i18n.Lang
 import service.artifact.modulecatalog.ModuleCatalogGenericModuleOccurrence
+import service.artifact.modulecatalog.ModuleCatalogModuleDistribution
 import service.artifact.modulecatalog.ModuleCatalogSemesterSelection
 import service.artifact.modulecatalog.ModuleCatalogStudyPlanConfig
 import service.artifact.modulecatalog.ModuleCatalogWarning
@@ -101,7 +102,8 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       config.partTimeGenericModuleOccurrences,
       specializations,
       isPreview,
-      messagesApi
+      messagesApi,
+      config.partTimeModuleDistributions
     )
 
     given lang: Lang = Lang(Locale.GERMANY)
@@ -232,6 +234,48 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       output should include("Alternativer Studienverlaufsplan")
       output should include("Part Time Module")
       warnings.map(_.code) should not contain "missing_recommended_semester_part_time"
+    }
+
+    "preserve total credits when distributing a module across part-time semesters" in {
+      val module = protocol(
+        module1,
+        "Distributed",
+        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), Some(2)))
+      )
+      val config = ModuleCatalogStudyPlanConfig.empty.copy(
+        partTimeModuleDistributions = List(ModuleCatalogModuleDistribution(module1, List(2, 3, 5)))
+      )
+
+      val (output, _) = render(Vector(module), config, isPreview = false)
+
+      output should include("Alternativer Studienverlaufsplan")
+      output should include("\\textbf{5} & 1,67 & 1,67 &  & 1,66")
+    }
+
+    "omit an empty alternative plan in publications while keeping its warnings" in {
+      val module = protocol(
+        module1,
+        "Full Time Only",
+        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), None))
+      )
+
+      val (output, warnings) = render(Vector(module), isPreview = false)
+
+      output should include("Full Time Only")
+      (output should not).include("Alternativer Studienverlaufsplan")
+      (output should not).include("\\begin{landscape}")
+      warnings.map(_.code) should contain("missing_recommended_semester_part_time")
+    }
+
+    "omit headings and page breaks when neither published plan has an assigned module" in {
+      val module =
+        protocol(module1, "Unassigned", mandatory = List(ModulePOMandatoryProtocol(currentPO, None, Nil, None)))
+
+      val (output, warnings) = render(Vector(module), isPreview = false)
+
+      output shouldBe empty
+      (warnings.map(_.code) should contain)
+        .allOf("missing_recommended_semester", "missing_recommended_semester_part_time")
     }
 
     "warn when part-time recommended semester is missing" in {

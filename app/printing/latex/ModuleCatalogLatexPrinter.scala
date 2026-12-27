@@ -2,19 +2,17 @@ package printing.latex
 
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
+import java.util.regex.Matcher
 import java.util.UUID
 
 import scala.collection.mutable
 
+import cats.data.NonEmptyList
 import models.*
 import models.core.*
-import monocle.macros.GenLens
-import monocle.Lens
-import parsing.types.ModuleContent
 import play.api.i18n.Lang
 import play.api.i18n.MessagesApi
 import play.api.Logging
-import printing.fmtCommaSeparated
 import printing.fmtDouble
 import printing.fmtIdentity
 import printing.latex.snippet.LatexContentSnippet
@@ -24,15 +22,6 @@ private enum RenderingContext {
   case Mandatory
   case Elective
   case FieldOfStudy(po: String)
-  case None
-}
-
-object ModuleCatalogLatexPrinter {
-  def section(name: String)(implicit builder: StringBuilder) = builder.append(s"\\section{$name}\n")
-
-  def newPage(implicit builder: StringBuilder) = builder.append("\\newpage\n")
-
-  def nameRef(module: UUID) = s"\\nameref{sec:${module.toString}}"
 }
 
 /**
@@ -52,17 +41,15 @@ final class ModuleCatalogLatexPrinter(
 )(using lang: Lang)
     extends Logging {
 
-  import ModuleCatalogLatexPrinter.nameRef
-  import ModuleCatalogLatexPrinter.newPage
-  import ModuleCatalogLatexPrinter.section
+  private val builder = new StringBuilder()
 
-  private given builder: StringBuilder = new StringBuilder()
+  private def newPage = builder.append("\\newpage\n")
+
+  private def nameRef(id: UUID) = s"\\nameref{sec:$id}"
 
   private val localDatePattern = DateTimeFormatter.ofPattern("dd.MM.yyyy", lang.locale)
 
   private val consumedModules = mutable.HashSet.empty[UUID]
-
-  private var renderingContext = RenderingContext.None
 
   /** Every module printed by this catalog: the modules of the PO plus the children rendered inside them. */
   private val printedModules = modulesInPO ++ children
@@ -75,8 +62,24 @@ final class ModuleCatalogLatexPrinter(
 
   private val strings = new LocalizedStrings(messages)
 
-  private def currentModuleType(m: MetadataProtocol, parent: Option[UUID]) =
-    renderingContext match {
+  /** Prefer live modules over newly created ones with the same id. */
+  private val modulesById  = payload.modules.reverseIterator.map(m => m.id -> m).toMap
+  private val programsById = payload.studyPrograms.iterator.map(p => p.fullPoId.id -> p).toMap
+  private val methodsById  = payload.assessmentMethods.iterator.map(m => m.id -> m).toMap
+
+  /** People first, then groups, then unknown identities. */
+  private val sortedPeople = payload.people.sortBy {
+    case p: Identity.Person  => (1, p.lastname, p.firstname)
+    case g: Identity.Group   => (2, g.id, "")
+    case u: Identity.Unknown => (3, u.id, "")
+  }
+
+  private def moduleLabel(id: UUID): Option[String] =
+    if printedModulesById.contains(id) then Some(nameRef(id))
+    else modulesById.get(id).map(m => escape(m.title))
+
+  private def currentModuleType(m: MetadataProtocol, parent: Option[UUID], context: RenderingContext) =
+    context match {
       case RenderingContext.Mandatory | RenderingContext.FieldOfStudy(_) =>
         parent match {
           case Some(parent) => s"Teilmodul von ${nameRef(parent)}"
@@ -89,39 +92,10 @@ final class ModuleCatalogLatexPrinter(
             }
         }
       case RenderingContext.Elective =>
-        val baseStr        = "Wahlmodul"
-        val genericModules = m.po.optional
-          .filter(_.po == currentPO.id)
-          .map(_.instanceOf)
-          .distinct
-          .map { id =>
-            if printedModulesById.contains(id) then nameRef(id)                            // show generic module ref
-            else payload.modules.find(_.id == id).fold("")(module => escape(module.title)) // show module title
-          }
-          .filter(_.nonEmpty)
-
-        if genericModules.isEmpty then baseStr
-        else s"$baseStr (${genericModules.mkString(", ")})"
-      case RenderingContext.None => "Keine Angabe"
+        val genericModules = m.po.optional.filter(_.po == currentPO.id).map(_.instanceOf).distinct.flatMap(moduleLabel)
+        if genericModules.isEmpty then "Wahlmodul"
+        else s"Wahlmodul (${genericModules.mkString(", ")})"
     }
-
-  private given Ordering[Identity] =
-    Ordering
-      .by[Identity, Int] {
-        case _: Identity.Person  => 1
-        case _: Identity.Group   => 2
-        case _: Identity.Unknown => 3
-      }
-      .orElse(Ordering.by[Identity, String] {
-        case p: Identity.Person  => p.lastname
-        case g: Identity.Group   => g.id
-        case u: Identity.Unknown => u.id
-      })
-      .orElse(Ordering.by[Identity, String] {
-        case p: Identity.Person  => p.firstname
-        case g: Identity.Group   => g.id
-        case u: Identity.Unknown => u.id
-      })
 
   def print(): StringBuilder = {
     builder.append("\\documentclass[11pt, oneside]{article}")
@@ -140,34 +114,18 @@ final class ModuleCatalogLatexPrinter(
     builder.append("\\tableofcontents\n")
     newPage
     latexSnippets.foreach(_.print(using lang, builder))
-    printBaseModules()
-    printSpecializationModules()
-    printElectiveModules()
+    printModules("Module", RenderingContext.Mandatory) { po =>
+      po.mandatory.exists(p => p.po == currentPO.id && p.specialization.isEmpty)
+    }
+    pos.flatMap(_.specialization).sortBy(_.deLabel).foreach { spec =>
+      printModules(s"Module im Schwerpunkt ``${escape(spec.deLabel)}''", RenderingContext.FieldOfStudy(spec.id)) { po =>
+        po.mandatory.exists(p => p.po == currentPO.id && p.specialization.contains(spec.id))
+      }
+    }
+    printModules("Wahlmodule", RenderingContext.Elective)(_.optional.exists(_.po == currentPO.id))
     assumeConsumption()
     builder.append("\\end{document}")
   }
-
-  private def printBaseModules(): Unit = {
-    renderingContext = RenderingContext.Mandatory
-    printModules("Module", baseModules())
-  }
-
-  private def printElectiveModules(): Unit = {
-    renderingContext = RenderingContext.Elective
-    printModules("Wahlmodule", electiveModules())
-  }
-
-  private def printSpecializationModules(): Unit =
-    pos.filter(_.specialization.isDefined).sortBy(_.specialization.get.deLabel).foreach { spec =>
-      val specialization = spec.specialization.get
-      renderingContext = RenderingContext.FieldOfStudy(specialization.id)
-      printModules(
-        s"Module im Schwerpunkt ``${escape(specialization.deLabel)}''",
-        specializationModules(specialization.id)
-      )
-    }
-
-  private def consume(id: UUID): Unit = consumedModules += id
 
   private def assumeConsumption(): Unit = {
     val errs = printedModules.flatMap(_._1.id).filterNot(consumedModules.contains)
@@ -176,103 +134,53 @@ final class ModuleCatalogLatexPrinter(
     }
   }
 
-  /*
-    Modules of all kinds (parent, child, generic, …) which belong to the current PO.
-    Sorted by recommended semester and module title
-   */
-  private def baseModules() =
-    modulesInPO
-      .filter { module =>
-        val po = module._1.metadata.po
-        po.mandatory.exists(a => a.po == currentPO.id && a.specialization.isEmpty)
-      }
-      .sortBy { module =>
-        val po                  = module._1.metadata.po.mandatory
-        val recommendedSemester = po.filter(_.po == currentPO.id).flatMap(_.recommendedSemester).distinct
-        val title               = module._1.metadata.title
-        if recommendedSemester.isEmpty then (Int.MaxValue, title) else (recommendedSemester.min, title)
-      }
-
-  /*
-    Modules of all kinds (parent, child, generic, …) which belong to the specialization of the current PO.
-    Sorted by recommended semester and module title
-   */
-  private def specializationModules(specialization: String) =
-    modulesInPO
-      .filter { module =>
-        val po = module._1.metadata.po
-        // consider using mandatory and elective entries here
-        po.mandatory.exists(a => a.po == currentPO.id && a.specialization.contains(specialization))
-      }
-      .sortBy { module =>
-        val po                  = module._1.metadata.po.mandatory
-        val recommendedSemester =
-          po.filter(_.specialization.contains(specialization)).flatMap(_.recommendedSemester).distinct
-        val title = module._1.metadata.title
-        if recommendedSemester.isEmpty then (Int.MaxValue, title) else (recommendedSemester.min, title)
-      }
-
-  /*
-    Modules of all kinds (parent, child, generic, …) which are electives of the current PO.
-    Sorted by recommended semester and module title
-   */
-  private def electiveModules() =
-    modulesInPO
-      .filter { module =>
-        val po = module._1.metadata.po
-        po.optional.exists(a => a.po == currentPO.id)
-      }
-      .sortBy { module =>
-        val po                  = module._1.metadata.po.optional
-        val recommendedSemester = po.filter(_.po == currentPO.id).flatMap(_.recommendedSemester).distinct
-        val title               = module._1.metadata.title
-        if recommendedSemester.isEmpty then (Int.MaxValue, title) else (recommendedSemester.min, title)
-      }
+  private def recommendedSemesters(po: ModulePOProtocol, context: RenderingContext): List[Int] = {
+    val semesters = context match {
+      case RenderingContext.Mandatory        => po.mandatory.filter(_.po == currentPO.id).flatMap(_.recommendedSemester)
+      case RenderingContext.Elective         => po.optional.filter(_.po == currentPO.id).flatMap(_.recommendedSemester)
+      case RenderingContext.FieldOfStudy(id) => po.mandatory.filter(_.fullPo == id).flatMap(_.recommendedSemester)
+    }
+    semesters.distinct.sorted
+  }
 
   /** Start each nonempty module group on a new page, with its first module directly below the heading. */
-  private def printModules(sectionTitle: String, mods: Vector[(ModuleProtocol, LocalDate)]) =
-    if mods.nonEmpty then {
+  private def printModules(sectionTitle: String, context: RenderingContext)(
+      belongs: ModulePOProtocol => Boolean
+  ): Unit = {
+    val modules = modulesInPO
+      .collect {
+        case (m, date) if belongs(m.metadata.po) => (m, date, recommendedSemesters(m.metadata.po, context))
+      }
+      .sortBy { (m, _, semesters) => (semesters.headOption.getOrElse(Int.MaxValue), m.metadata.title) }
+
+    if modules.nonEmpty then {
       newPage
-      section(sectionTitle)
-      mods.foreach {
-        case (m, lm) =>
-          m.metadata.moduleRelation match {
-            case Some(relation) =>
-              val parentId = m.id.get
-              printModule(m, lm, parent = None)
-              newPage
-              relation.children.toList
-                .map { id =>
-                  val child = printedModulesById.get(id)
-                  if child.isEmpty then
-                    logger.error(s"error while printing parent module ${m.id.get}: unable to find child module $id")
-                  child
-                }
-                .collect { case Some(m) => m }
-                .sortBy { m =>
-                  val metadata            = m._1.metadata
-                  val recommendedSemester =
-                    metadata.po.mandatory
-                      .flatMap(_.recommendedSemester)
-                      .minOption
-                      .orElse(
-                        metadata.po.optional
-                          .flatMap(_.recommendedSemester)
-                          .minOption
-                      )
-                  (recommendedSemester.getOrElse(Int.MaxValue), metadata.title)
-                }
-                .foreach {
-                  case (m, lm) =>
-                    printModule(m, lm, parent = Some(parentId))
-                    newPage
-                }
-            case None =>
-              printModule(m, lm, parent = None)
-              newPage
+      builder.append(s"\\section{$sectionTitle}\n")
+      modules.foreach { (module, date, semesters) =>
+        printModule(module, date, context, semesters, parent = None)
+        newPage
+        module.metadata.childIds
+          .flatMap { id =>
+            val child = printedModulesById.get(id)
+            if child.isEmpty then
+              logger.error(s"error while printing parent module ${module.id.get}: unable to find child module $id")
+            child
+          }
+          .sortBy { (child, _) =>
+            val po       = child.metadata.po
+            val semester = po.mandatory
+              .flatMap(_.recommendedSemester)
+              .minOption
+              .orElse(po.optional.flatMap(_.recommendedSemester).minOption)
+            (semester.getOrElse(Int.MaxValue), child.metadata.title)
+          }
+          .foreach { (child, modified) =>
+            printModule(child, modified, context, recommendedSemesters(child.metadata.po, context), parent = module.id)
+            newPage
           }
       }
     }
+  }
 
   private def title() = {
     val studyProgram      = pos.find(_.po.id == currentPO.id).get
@@ -376,332 +284,157 @@ final class ModuleCatalogLatexPrinter(
           |\setlength{\marginparsep}{0pt} % no margin notes""".stripMargin
       )
 
-  // Content headings stay unnumbered and out of the TOC, below the module or child-module heading.
-  private def rewriteContentHeadings(origin: String) = {
-    val pattern = """(?m)^\\(subsubsection|paragraph|subparagraph)\{([^}]*)\}""".r
-    val result  = new StringBuilder()
-    var lastEnd = 0
+  private val contentHeading = """(?m)^\\(subsubsection|paragraph|subparagraph)\{([^}]*)\}""".r
 
-    for (m <- pattern.findAllMatchIn(origin)) {
-      val headingName = m.group(2)
-      result.append(origin.substring(lastEnd, m.start))
-      if headingName == strings.learningOutcomeModuleCatalogLabel then {
-        // reduce the gap between the bottom rule of the upper table and the “Learning Outcome” heading
-        result.append("\\vspace{-2em}\n")
-      } else if headingName == strings.moduleContentModuleCatalogLabel ||
-        headingName == strings.teachingAndLearningMethodsModuleCatalogLabel ||
-        headingName == strings.recommendedReadingModuleCatalogLabel
-      then {
-        // insert a horizontal line before each subsequent subsection
-        result.append("\\subsectiondivider\n")
+  /**
+   * Content headings stay unnumbered and out of the TOC, below the module or child-module heading. The first one moves
+   * closer to the table above it, the others are separated by a horizontal line.
+   */
+  private def rewriteContentHeadings(origin: String): String =
+    contentHeading.replaceAllIn(
+      origin,
+      m => {
+        val name   = m.group(2)
+        val prefix =
+          if name == strings.learningOutcomeModuleCatalogLabel then "\\vspace{-2em}\n"
+          else if name == strings.moduleContentModuleCatalogLabel ||
+            name == strings.teachingAndLearningMethodsModuleCatalogLabel ||
+            name == strings.recommendedReadingModuleCatalogLabel
+          then "\\subsectiondivider\n"
+          else ""
+        Matcher.quoteReplacement(s"$prefix\\${m.group(1)}*{$name}")
       }
-      result.append(s"\\${m.group(1)}*{$headingName}")
-      lastEnd = m.end
-    }
+    )
 
-    result.append(origin.substring(lastEnd))
-    result.result()
-  }
-
-  private def printTableRow(key: String, value: String, isLast: Boolean = false): Unit = {
-    if isLast then builder.append(s"$key & $value \\\\\n")
-    else builder.append(s"$key & $value \\\\\\midrule\n")
-  }
-
-  private def printTable(tableIndex: "first" | "second", printRows: () => Unit) = {
-    // the first table shows solid top rule and soft bottom rule
-    // the second table shows soft top rule and solid bottom rule
-    val (topRule, botRule) = tableIndex match {
-      case "first"  => "toprule" -> "midrule"
-      case "second" => "midrule" -> "bottomrule"
-    }
-    // create a two-column table that spans the full text width, where the first column is a fixed-width (5.5 cm)
-    // left-aligned cell using normal body font and the second column (X) automatically expands to fill the remaining
-    // horizontal space, with tidy spacing between and no extra margins at the table edges
+  /** Prints a table over the full text width with a fixed first column and a second one that takes the remaining space. */
+  private def printTable(topRule: String, bottomRule: String, rows: Seq[(String, String)]): Unit = {
     builder.append(
       s"\\begin{tabularx}{\\linewidth}{@{}>{\\normalfont\\normalsize\\raggedright\\arraybackslash}p{5.5cm}@{\\hspace{0.4em}}X@{}}\n\\$topRule\n"
     )
-    printRows()
-    builder.append(s"\\$botRule\n\\end{tabularx}\n")
+    rows.iterator.map((key, value) => s"$key & $value").addString(builder, " \\\\\\midrule\n")
+    builder.append(s" \\\\\n\\$bottomRule\n\\end{tabularx}\n")
   }
 
-  private def printModule(module: ModuleProtocol, lastModified: LocalDate, parent: Option[UUID]): Unit = {
-    consume(module.id.get)
-    val languages         = payload.languages
-    val seasons           = payload.seasons
-    val people            = payload.people
-    val assessmentMethods = payload.assessmentMethods
-    val studyPrograms     = payload.studyPrograms
-
-    def poRow = {
-      def missingPO(po: String) = {
-        logger.error(s"skipping unavailable po relation: module=${module.id.get} po=$po")
-        Option.empty[String]
+  private def poRow(po: ModulePOProtocol, id: UUID): String = {
+    def label(fullPo: String, suffix: String) =
+      programsById.get(fullPo) match {
+        case Some(program) =>
+          val name = escape(strings.label(program, program.specialization))
+          Some(s"$name PO-${program.po.version}$suffix")
+        case None =>
+          logger.error(s"skipping unavailable po relation: module=$id po=$fullPo")
+          None
       }
 
-      val mandatory = module.metadata.po.mandatory
-        .filterNot(_.po == currentPO.id)
-        .sortBy(_.po)
-        .flatMap { po =>
-          studyPrograms
-            .find(_.fullPoId.id == po.fullPo)
-            .map { studyProgram =>
-              val spLabel   = escape(strings.label(studyProgram, studyProgram.specialization))
-              val semesters = Option
-                .when(po.recommendedSemester.nonEmpty)(
-                  s" (Sem. ${fmtCommaSeparated(po.recommendedSemester.sorted)(_.toString())})"
-                )
-                .getOrElse("")
-              s"$spLabel PO-${studyProgram.po.version}$semesters"
-            }
-            .orElse(missingPO(po.fullPo))
-        }
-      val optional = module.metadata.po.optional
-        .filterNot(_.po == currentPO.id)
-        .sortBy(_.po)
-        .flatMap { po =>
-          studyPrograms
-            .find(_.fullPoId.id == po.fullPo)
-            .map { studyProgram =>
-              val spLabel = escape(strings.label(studyProgram, studyProgram.specialization))
-              s"$spLabel PO-${studyProgram.po.version} (Wahlmodul)"
-            }
-            .orElse(missingPO(po.fullPo))
-        }
+    val mandatory = po.mandatory.filterNot(_.po == currentPO.id).sortBy(_.po).flatMap { p =>
+      val semesters =
+        if p.recommendedSemester.isEmpty then "" else p.recommendedSemester.sorted.mkString(" (Sem. ", ", ", ")")
+      label(p.fullPo, semesters)
+    }
+    val optional =
+      po.optional.filterNot(_.po == currentPO.id).sortBy(_.po).flatMap(p => label(p.fullPo, " (Wahlmodul)"))
+    val divider = Option.when(mandatory.nonEmpty && optional.nonEmpty)("\\rule[0.6ex]{.3\\linewidth}{0.1pt}")
+    if mandatory.isEmpty && optional.isEmpty then strings.noneLabel
+    else (mandatory ++ divider ++ optional).mkString("\\newline ")
+  }
 
-      (mandatory ++ Option.when(mandatory.nonEmpty && optional.nonEmpty)(
-        "\\rule[0.6ex]{.3\\linewidth}{0.1pt}"
-      ) ++ optional).mkString("\\newline ") match {
-        case ""    => strings.noneLabel
-        case value => value
+  private def prerequisitesRow(entry: Option[ModulePrerequisiteEntryProtocol], id: UUID): String =
+    entry.fold(strings.noneLabel) { p =>
+      val labels = p.modules.map { prerequisite =>
+        moduleLabel(prerequisite).getOrElse {
+          logger.error(s"unable to find prerequisite module $prerequisite for module $id")
+          ""
+        }
       }
+      val modules =
+        Option.when(labels.nonEmpty)(s"${messages("latex.module_catalog.module.label")}: ${labels.mkString(", ")}")
+      (Option.when(p.text.nonEmpty)(escape(p.text)) ++ modules).mkString("\\newline ")
     }
 
-    def prerequisitesLabelRow(p: Option[ModulePrerequisiteEntryProtocol], currentModule: UUID) =
-      p match
-        case Some(p) =>
-          val builder = new StringBuilder()
-          if p.text.nonEmpty then {
-            builder.append(escape(p.text))
-          }
-          if p.modules.nonEmpty then {
-            val subBuilder  = new StringBuilder()
-            val moduleLabel = messages("latex.module_catalog.module.label")
-            subBuilder.append(s"$moduleLabel: ")
-            p.modules.zipWithIndex.foreach {
-              case (m, i) =>
-                if printedModulesById.contains(m) then subBuilder.append(nameRef(m))
-                else {
-                  payload.modules.find(_.id == m) match {
-                    case Some(module) =>
-                      subBuilder.append(escape(module.title))
-                    case None =>
-                      logger.error(
-                        s"error while printing parent module $currentModule: unable to find prerequisite module $m"
-                      )
-                  }
-                }
-                if i < p.modules.size - 1 then subBuilder.append(", ")
-            }
-            if builder.nonEmpty then {
-              builder.append("\\newline ")
-            }
-            builder.append(subBuilder.toString())
-          }
-          builder.toString()
-        case None => strings.noneLabel
+  private def peopleRow(ids: NonEmptyList[String]): String =
+    sortedPeople.filter(p => ids.exists(_ == p.id)).map(p => escape(fmtIdentity(p))).mkString("\\newline ")
 
-    def attendanceRequirementRow(att: Option[AttendanceRequirement]) =
-      att match
-        case Some(att) if att.min.nonEmpty => escape(att.min)
-        case _                             => strings.noneLabel
-
-    def assessmentPrerequisiteRow(ass: Option[AssessmentPrerequisite]) =
-      ass match
-        case Some(ass) if ass.modules.nonEmpty => escape(ass.modules)
-        case _                                 => strings.noneLabel
-
-    def assessmentMethodsRow =
-      if module.metadata.assessmentMethods.mandatory.isEmpty then strings.noneLabel
-      else
-        fmtCommaSeparated(module.metadata.assessmentMethods.mandatory.sortBy(_.method), "\\newline ") { a =>
-          val method = escape(strings.label(assessmentMethods.find(_.id == a.method)))
+  private def assessmentMethodsRow(methods: ModuleAssessmentMethodsProtocol): String =
+    if methods.mandatory.isEmpty then strings.noneLabel
+    else
+      methods.mandatory
+        .sortBy(_.method)
+        .map { a =>
+          val method = escape(strings.label(methodsById.get(a.method)))
           a.percentage.fold(method)(d => s"$method (${fmtDouble(d)} \\%)")
         }
+        .mkString("\\newline ")
 
-    def recommendedSemesterRow = {
-      val recommendedSemester = this.renderingContext match {
-        case RenderingContext.Mandatory =>
-          module.metadata.po.mandatory.filter(_.po == currentPO.id).flatMap(_.recommendedSemester).distinct
-        case RenderingContext.Elective =>
-          module.metadata.po.optional.filter(_.po == currentPO.id).flatMap(_.recommendedSemester).distinct
-        case RenderingContext.FieldOfStudy(fullPo) =>
-          // consider using mandatory and elective entries here
-          module.metadata.po.mandatory.filter(_.fullPo == fullPo).flatMap(_.recommendedSemester).distinct
-        case RenderingContext.None =>
-          Nil
-      }
-      if recommendedSemester.isEmpty then strings.unknownLabel
-      else s"${recommendedSemester.sorted.map(s => s"$s.").mkString(", ")} ${strings.semesterLabel}"
-    }
+  private def printModule(
+      module: ModuleProtocol,
+      lastModified: LocalDate,
+      context: RenderingContext,
+      semesters: List[Int],
+      parent: Option[UUID]
+  ): Unit = {
+    val id = module.id.get
+    consumedModules += id
+    val m           = module.metadata
+    val recommended =
+      if semesters.isEmpty then strings.unknownLabel
+      else s"${semesters.map(s => s"$s.").mkString(", ")} ${strings.semesterLabel}"
 
-    def durationRow = s"${module.metadata.duration} ${strings.semesterLabel}"
-
-    sectionWithRef(module.metadata.title, module.id.get, parent.nonEmpty)
-
-    // print the first part of the table
+    sectionWithRef(m.title, id, parent.nonEmpty)
     printTable(
-      "first",
-      { () =>
-        printTableRow(strings.moduleAbbrevLabel, escape(module.metadata.abbrev))
-        printTableRow(strings.moduleTitleLabel, escape(module.metadata.title))
-        printTableRow(strings.moduleTypeLabel, currentModuleType(module.metadata, parent))
-        printTableRow(strings.ectsLabel, fmtDouble(module.metadata.ects))
-        printTableRow(strings.languageLabel, escape(strings.label(languages.find(_.id == module.metadata.language))))
-        printTableRow(strings.durationLabel, durationRow)
-        printTableRow(strings.recommendedSemesterLabel, recommendedSemesterRow)
-        printTableRow(strings.frequencyLabel, escape(strings.label(seasons.find(_.id == module.metadata.season))))
-        printTableRow(
-          strings.moduleCoordinatorLabel,
-          fmtCommaSeparated(
-            people.filter(p => module.metadata.moduleManagement.exists(_ == p.id)).sorted,
-            "\\newline "
-          )(person => escape(fmtIdentity(person)))
-        )
-        printTableRow(
-          strings.lecturersLabel,
-          fmtCommaSeparated(people.filter(p => module.metadata.lecturers.exists(_ == p.id)).sorted, "\\newline ")(
-            person => escape(fmtIdentity(person))
-          ),
-          isLast = true
-        )
-      }
-    )
-    // continue with text
-    moduleContent(
-      module.id,
-      module.metadata.language,
-      module.deContent,
-      module.enContent,
-      parent.nonEmpty,
+      "toprule",
+      "midrule",
       List(
-        (strings.learningOutcomeModuleCatalogLabel, GenLens[ModuleContent](_.learningOutcome)),
-        (strings.moduleContentModuleCatalogLabel, GenLens[ModuleContent](_.content)),
-        (strings.teachingAndLearningMethodsModuleCatalogLabel, GenLens[ModuleContent](_.teachingAndLearningMethods)),
-        (strings.recommendedReadingModuleCatalogLabel, GenLens[ModuleContent](_.recommendedReading)),
+        strings.moduleAbbrevLabel        -> escape(m.abbrev),
+        strings.moduleTitleLabel         -> escape(m.title),
+        strings.moduleTypeLabel          -> currentModuleType(m, parent, context),
+        strings.ectsLabel                -> fmtDouble(m.ects),
+        strings.languageLabel            -> escape(strings.label(payload.languages.find(_.id == m.language))),
+        strings.durationLabel            -> s"${m.duration} ${strings.semesterLabel}",
+        strings.recommendedSemesterLabel -> recommended,
+        strings.frequencyLabel           -> escape(strings.label(payload.seasons.find(_.id == m.season))),
+        strings.moduleCoordinatorLabel   -> peopleRow(m.moduleManagement),
+        strings.lecturersLabel           -> peopleRow(m.lecturers)
       )
     )
-    // print the second part of the table
+
+    def toLatex(markdown: String, fallback: String): String =
+      printer.toLatex(markdown, headingShift = if parent.nonEmpty then 2 else 1) match {
+        case Left((error, stdErr)) =>
+          logger.error(s"Markdown to LaTeX conversion failed for module $id: $stdErr", error)
+          fallback
+        case Right(text) => rewriteContentHeadings(text)
+      }
+
+    val content  = if ModuleLanguage.isEnglish(m.language) then module.enContent else module.deContent
+    val markdown = List(
+      strings.learningOutcomeModuleCatalogLabel            -> content.learningOutcome,
+      strings.moduleContentModuleCatalogLabel              -> content.content,
+      strings.teachingAndLearningMethodsModuleCatalogLabel -> content.teachingAndLearningMethods,
+      strings.recommendedReadingModuleCatalogLabel         -> content.recommendedReading
+    ).collect { case (heading, text) if !text.isBlank => s"## $heading\n$text\n\n" }.mkString
+    builder.append(toLatex(markdown, "ERROR\n\n"))
+
+    val particularities =
+      if content.particularities.isBlank then strings.noneLabel else toLatex(content.particularities, "ERROR")
+    def requirement(text: Option[String])   = text.filter(_.nonEmpty).fold(strings.noneLabel)(escape)
+    val (workload, contactHours, selfStudy) = strings.workloadLabels(m.workload, m.ects, currentPO.ectsFactor)
     printTable(
-      "second",
-      { () =>
-        printTableRow(strings.assessmentMethodLabel, assessmentMethodsRow)
-        val (workload, contactHour, selfStudy) =
-          strings.workloadLabels(module.metadata.workload, module.metadata.ects, currentPO.ectsFactor)
-        printTableRow(workload._1, workload._2)
-        printTableRow(contactHour._1, contactHour._2)
-        printTableRow(selfStudy._1, selfStudy._2)
-        printTableRow(
-          strings.recommendedPrerequisitesLabel,
-          prerequisitesLabelRow(module.metadata.prerequisites.recommended, module.id.get)
-        )
-        printTableRow(
-          strings.requiredPrerequisitesLabel,
-          prerequisitesLabelRow(module.metadata.prerequisites.required, module.id.get)
-        )
-        printTableRow(
-          strings.attendanceRequirementLabel,
-          attendanceRequirementRow(module.metadata.attendanceRequirement)
-        )
-        printTableRow(
-          strings.assessmentPrerequisiteLabel,
-          assessmentPrerequisiteRow(module.metadata.assessmentPrerequisite)
-        )
-        printTableRow(strings.poLabelShort, poRow)
-        printTableRow(
-          strings.particularitiesModuleCatalogLabel,
-          particularitiesToLatex(
-            module.id.get,
-            module.metadata.language,
-            module.deContent.particularities,
-            module.enContent.particularities,
-            parent.nonEmpty
-          )
-        )
-        printTableRow(
-          strings.lastModifiedLabel,
-          lastModified.format(localDatePattern),
-          isLast = !isPreview
-        )
-        if isPreview then {
-          printTableRow("ID", module.id.get.toString, isLast = true)
-        }
-      }
+      "midrule",
+      "bottomrule",
+      List(
+        strings.assessmentMethodLabel -> assessmentMethodsRow(m.assessmentMethods),
+        workload,
+        contactHours,
+        selfStudy,
+        strings.recommendedPrerequisitesLabel     -> prerequisitesRow(m.prerequisites.recommended, id),
+        strings.requiredPrerequisitesLabel        -> prerequisitesRow(m.prerequisites.required, id),
+        strings.attendanceRequirementLabel        -> requirement(m.attendanceRequirement.map(_.min)),
+        strings.assessmentPrerequisiteLabel       -> requirement(m.assessmentPrerequisite.map(_.modules)),
+        strings.poLabelShort                      -> poRow(m.po, id),
+        strings.particularitiesModuleCatalogLabel -> particularities,
+        strings.lastModifiedLabel                 -> lastModified.format(localDatePattern)
+      ) ++ Option.when(isPreview)("ID" -> id.toString)
     )
-  }
-
-  private def contentForLanguage(language: String, deContent: => String, enContent: => String) =
-    if ModuleLanguage.isGerman(language) then deContent
-    else if ModuleLanguage.isEnglish(language) then enContent
-    else deContent // fallback to German if both are supported
-
-  // does not support highlighting
-  private def particularitiesToLatex(
-      id: UUID,
-      language: String,
-      deContent: => String,
-      enContent: => String,
-      isChild: Boolean
-  ): String = {
-    val content = contentForLanguage(language, deContent, enContent)
-    if content.nonEmpty && !content.forall(_.isWhitespace) then {
-      printer.toLatex(content, headingShift = if isChild then 2 else 1).map(rewriteContentHeadings) match {
-        case Left((e, stdErr)) =>
-          logger.error(
-            s"""content conversation from markdown to latex failed on $id:
-               |  - throwable: ${e.getMessage}
-               |  - sdtErr: $stdErr""".stripMargin
-          )
-          "ERROR"
-        case Right(text) =>
-          text
-      }
-    } else {
-      strings.noneLabel
-    }
-  }
-
-  private def moduleContent(
-      id: Option[UUID],
-      language: String,
-      deContent: ModuleContent,
-      enContent: ModuleContent,
-      isChild: Boolean,
-      entries: List[(String, Lens[ModuleContent, String])]
-  ): Unit = {
-    val markdownContent = new StringBuilder()
-    entries.foreach {
-      case (headline, lens) =>
-        val content = contentForLanguage(language, lens.get(deContent), lens.get(enContent))
-        if content.nonEmpty && !content.forall(_.isWhitespace) then {
-          markdownContent.append(s"## $headline\n")
-          markdownContent.append(content)
-          markdownContent.append("\n\n")
-        }
-    }
-    printer
-      .toLatex(markdownContent.toString(), headingShift = if isChild then 2 else 1)
-      .map(rewriteContentHeadings) match {
-      case Left((e, stdErr)) =>
-        logger.error(
-          s"""content conversation from markdown to latex failed on $id:
-             |  - throwable: ${e.getMessage}
-             |  - sdtErr: $stdErr""".stripMargin
-        )
-        builder.append("ERROR\n\n")
-      case Right(text) =>
-        builder.append(text)
-    }
   }
 
   private def sectionWithRef(text: String, id: UUID, isChild: Boolean) = {

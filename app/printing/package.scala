@@ -8,24 +8,11 @@ package object printing {
   def fmtIdentity(p: Identity): String =
     p match {
       case s: Identity.Person =>
-        val base = s"${s.fullName} (${fmtCommaSeparated(s.faculties)(_.toUpperCase)})"
+        val base = s"${s.fullName} (${s.faculties.map(_.toUpperCase).mkString(", ")})"
         if s.title.nonEmpty then s"${s.title} $base" else base
       case g: Identity.Group =>
         g.label
       case u: Identity.Unknown =>
         u.label
     }
-
-  def fmtCommaSeparated[A](xs: Seq[A], sep: String = ", ")(
-      f: A => String
-  ): String = {
-    val builder = new StringBuilder()
-    xs.zipWithIndex.foreach {
-      case (a, i) =>
-        builder.append(f(a))
-        if (i < xs.size - 1)
-          builder.append(sep)
-    }
-    builder.toString()
-  }
 }

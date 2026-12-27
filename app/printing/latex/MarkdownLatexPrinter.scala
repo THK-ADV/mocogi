@@ -14,20 +14,18 @@ final class MarkdownLatexPrinter(texCmd: String) {
    * is split after it.
    */
   def toLatex(input: String, headingShift: Int = 0): Either[(Throwable, String), String] = {
-    val inputStream = toStream(input)
-    // replaces backslashes with the appropriate \textbackslash{} command
-    val sedCmd  = "sed s/\\\\/\\\\textbackslash{}/g"
+    val inputStream = new ByteArrayInputStream(
+      input.replace("\\", "\\textbackslash{}").getBytes(StandardCharsets.UTF_8)
+    )
     val command = if headingShift == 0 then texCmd else s"$texCmd --shift-heading-level-by=$headingShift"
-    val process = sedCmd #| command #< inputStream
-    val sdtErr  = new StringBuilder()
-    val logger  = ProcessLogger(_ => {}, sdtErr.append)
+    val process = command #< inputStream
+    val stdErr  = new StringBuilder()
+    val logger  = ProcessLogger(_ => {}, stdErr.append)
     try {
       Right((process !! logger).replaceAll("""\^(?=\^)""", "^{}"))
     } catch {
       case NonFatal(e) =>
-        Left(e, sdtErr.toString())
+        Left(e, stdErr.toString())
     }
   }
-
-  private def toStream(input: String) = new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))
 }
