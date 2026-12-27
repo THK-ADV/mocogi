@@ -86,7 +86,7 @@ final class ModuleDetailRepository @Inject() (
               "title"          -> identity.title,
               "lastname"       -> Json.toJson(identity.lastname),
               "firstname"      -> Json.toJson(identity.firstname),
-              "faculties"      -> Json.toJson(identity.faculties),
+              "faculties"      -> Json.toJson(identity.faculties.getOrElse(Nil)),
               "isActive"       -> identity.isActive,
               "websiteUrl"     -> Json.toJson(identity.websiteUrl),
               "abbreviation"   -> Json.toJson(identity.abbreviation),
