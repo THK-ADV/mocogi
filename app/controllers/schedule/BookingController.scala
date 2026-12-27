@@ -74,37 +74,34 @@ final class BookingController @Inject() (
 
   /** Accepts a JSON array; occurrences in one series share seriesId and kind. */
   def create() =
-    auth(parse.json[List[BookingProtocol]]).andThen(resolveUser).andThen(canUpdateBookings).async {
-      (r: UserRequest[List[BookingProtocol]]) =>
-        val actor = actorId(r)
-        repo
-          .create(r.body, actor)
-          .andThen(invalidate)
-          .andThen(logCreated(actor))
-          .map(Created(_).as(JSON))
-          .recover(clientError)
+    auth(parse.json[List[BookingProtocol]]).andThen(resolveUser).andThen(canUpdateBookings).async { r =>
+      val actor = actorId(r)
+      repo
+        .create(r.body, actor)
+        .andThen(invalidate)
+        .andThen(logCreated(actor))
+        .map(Created(_).as(JSON))
+        .recover(clientError)
     }
 
   def update(id: UUID) =
-    auth(parse.json[BookingProtocol]).andThen(resolveUser).andThen(canUpdateBookings).async {
-      (r: UserRequest[BookingProtocol]) =>
-        repo
-          .update(id, r.body)
-          .andThen(invalidate)
-          .andThen(logUpdated(actorId(r), id))
-          .map(Ok(_).as(JSON))
-          .recover(clientError)
+    auth(parse.json[BookingProtocol]).andThen(resolveUser).andThen(canUpdateBookings).async { r =>
+      repo
+        .update(id, r.body)
+        .andThen(invalidate)
+        .andThen(logUpdated(actorId(r), id))
+        .map(Ok(_).as(JSON))
+        .recover(clientError)
     }
 
   def updateSeries(id: UUID) =
-    auth(parse.json[BookingProtocol]).andThen(resolveUser).andThen(canUpdateBookings).async {
-      (r: UserRequest[BookingProtocol]) =>
-        repo
-          .updateSeries(id, r.body)
-          .andThen(invalidate)
-          .andThen(logSeriesUpdated(actorId(r), id))
-          .map(Ok(_).as(JSON))
-          .recover(clientError)
+    auth(parse.json[BookingProtocol]).andThen(resolveUser).andThen(canUpdateBookings).async { r =>
+      repo
+        .updateSeries(id, r.body)
+        .andThen(invalidate)
+        .andThen(logSeriesUpdated(actorId(r), id))
+        .map(Ok(_).as(JSON))
+        .recover(clientError)
     }
 
   def getSeriesOccurrences(seriesId: UUID) =
@@ -149,10 +146,5 @@ final class BookingController @Inject() (
 
   private def invalidate[A]: PartialFunction[Try[A], Unit] = {
     case Success(_) => cache.invalidate("bookings")
-  }
-
-  private def clientError: PartialFunction[Throwable, Result] = {
-    case _: NoSuchElementException   => NotFound
-    case e: IllegalArgumentException => BadRequest(Json.obj("message" -> e.getMessage))
   }
 }
