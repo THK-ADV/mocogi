@@ -229,26 +229,23 @@ private[artifact] object ModuleCatalogService {
       moduleSelection: ModuleCatalogModuleSelectionConfig
   ): Vector[(ModuleProtocol, LocalDate)] = {
     val excludedModuleIds = moduleSelection.excludedModuleIds.toSet
+    val excludedOptions   = moduleSelection.excludedElectiveOptions.groupMap(_.optionModuleId)(_.genericModuleId)
 
-    modules
+    modules.iterator
       .filterNot { case (module, _) => excludedModuleIds.contains(module.id.get) }
       .map {
-        case (module, lastModified) =>
-          val currentModuleId        = module.id.get
-          val excludedGenericModules = moduleSelection.excludedElectiveOptions
-            .filter(_.optionModuleId == currentModuleId)
-            .map(_.genericModuleId)
-            .toSet
-          val filteredOptional = module.metadata.po.optional
-            .filterNot(optional => optional.po == currentPO && excludedGenericModules.contains(optional.instanceOf))
-          val filteredModule = module.copy(
-            metadata = module.metadata.copy(
-              po = module.metadata.po.copy(optional = filteredOptional)
-            )
-          )
-          filteredModule -> lastModified
+        case entry @ (module, lastModified) =>
+          excludedOptions.get(module.id.get) match {
+            case None      => entry
+            case Some(ids) =>
+              val excluded = ids.toSet
+              val metadata = module.metadata
+              val optional = metadata.po.optional.filterNot(p => p.po == currentPO && excluded.contains(p.instanceOf))
+              module.copy(metadata = metadata.copy(po = metadata.po.copy(optional = optional))) -> lastModified
+          }
       }
       .filter { case (module, _) => module.metadata.po.hasPORelation(currentPO) }
+      .toVector
   }
 
   /** Builds the available catalog overrides from preview modules and study-program metadata. */
@@ -277,31 +274,26 @@ private[artifact] object ModuleCatalogService {
       )
     }
 
-    val genericElectiveGroups = modules
-      .filter(_.metadata.isGeneric)
-      .map { genericModule =>
-        val genericModuleId = genericModule.id.get
-        val candidates      = modules
-          .filter(module =>
-            module.metadata.po.optional
-              .exists(optional => optional.po == poId && optional.instanceOf == genericModuleId)
+    val candidatesByGeneric = modules
+      .flatMap { module =>
+        val metadata = module.metadata
+        metadata.po.optional.filter(_.po == poId).map(_.instanceOf).distinct.map { genericId =>
+          genericId -> ModuleCatalogElectiveOptionCandidate(
+            module.id.get,
+            metadata.title,
+            metadata.abbrev,
+            metadata.ects
           )
-          .map(m => {
-            ModuleCatalogElectiveOptionCandidate(
-              moduleId = m.id.get,
-              title = m.metadata.title,
-              abbrev = m.metadata.abbrev,
-              ects = m.metadata.ects
-            )
-          })
-        ModuleCatalogGenericElectiveGroup(
-          genericModuleId,
-          genericModule.metadata.title,
-          genericModule.metadata.abbrev,
-          candidates
-        )
+        }
       }
-      .filter(_.optionCandidates.nonEmpty)
+      .groupMap(_._1)(_._2)
+
+    val genericElectiveGroups = modules.filter(_.metadata.isGeneric).flatMap { generic =>
+      val id = generic.id.get
+      candidatesByGeneric.get(id).map { candidates =>
+        ModuleCatalogGenericElectiveGroup(id, generic.metadata.title, generic.metadata.abbrev, candidates)
+      }
+    }
 
     val specializations = studyPrograms
       .flatMap(_.specialization)

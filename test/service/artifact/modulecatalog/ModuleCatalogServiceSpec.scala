@@ -421,17 +421,19 @@ final class ModuleCatalogServiceSpec extends AnyWordSpec with Matchers {
         moduleType = "generic_module",
         mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(5), None))
       )
-      val option = protocol(
+      val relation = ModulePOOptionalProtocol(currentPO, None, generic1, partOfCatalog = true, List(5))
+      val option   = protocol(
         module1,
         "Concrete Option",
-        optional = List(ModulePOOptionalProtocol(currentPO, None, generic1, partOfCatalog = true, List(5)))
+        optional = List(relation, relation.copy(specialization = Some("po1_spec")))
       )
+      val second  = protocol(module2, "Second", optional = List(relation))
+      val modules = Vector(generic, second, option)
+      val options = ModuleCatalogService.configOptions(currentPO, modules, poOnly)
 
-      val options = ModuleCatalogService.configOptions(currentPO, Vector(generic, option), poOnly)
-
-      options.modules.map(_.id).toSet shouldBe Set(generic1, module1)
+      options.modules.map(_.id) shouldBe Vector(generic1, module2, module1)
       options.genericElectiveGroups.map(_.genericModuleId) shouldBe List(generic1)
-      options.genericElectiveGroups.head.optionCandidates.map(_.moduleId) shouldBe List(module1)
+      options.genericElectiveGroups.head.optionCandidates.map(_.moduleId) shouldBe Vector(module2, module1)
     }
   }
 
