@@ -25,24 +25,13 @@ final class ModuleUpdatePermissionService @Inject() (
     implicit val ctx: ExecutionContext
 ) {
   def overrideInherited(modules: Seq[(UUID, NonEmptyList[Identity])]): Future[Unit] =
-    Future
-      .traverse(modules)((module, managers) =>
-        replace(module, managers.toList.flatMap(_.username).map(CampusId(_)), Inherited)
-      )
-      .map(_ => ())
+    repo.replace(
+      modules.map((module, managers) => module -> managers.toList.flatMap(_.username).map(CampusId(_))),
+      Inherited
+    )
 
-  def replace(
-      module: UUID,
-      campusIds: Seq[CampusId],
-      kind: ModuleUpdatePermissionType
-  ) =
-    for {
-      _ <- repo.delete(module, campusIds)
-      _ <- kind match
-        case ModuleUpdatePermissionType.Inherited => repo.deleteInherited(module)
-        case ModuleUpdatePermissionType.Granted   => repo.deleteGranted(module)
-      _ <- repo.createMany(campusIds.distinct.map(c => (module, c, kind)))
-    } yield ()
+  def replace(module: UUID, campusIds: Seq[CampusId], kind: ModuleUpdatePermissionType): Future[Unit] =
+    repo.replace(Seq(module -> campusIds), kind)
 
   def hasPermissionFor(module: UUID, campusId: CampusId) = repo.hasPermission(campusId, module)
 
