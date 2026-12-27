@@ -13,6 +13,7 @@ import parsing.types.ModuleContent
 import play.api.i18n.DefaultMessagesApi
 import play.api.i18n.Lang
 import service.artifact.modulecatalog.ModuleCatalogGenericModuleOccurrence
+import service.artifact.modulecatalog.ModuleCatalogModuleDistribution
 import service.artifact.modulecatalog.ModuleCatalogSemesterSelection
 import service.artifact.modulecatalog.ModuleCatalogStudyPlanConfig
 import service.artifact.modulecatalog.ModuleCatalogWarning
@@ -101,7 +102,8 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       config.partTimeGenericModuleOccurrences,
       specializations,
       isPreview,
-      messagesApi
+      messagesApi,
+      config.partTimeModuleDistributions
     )
 
     given lang: Lang = Lang(Locale.GERMANY)
@@ -232,6 +234,22 @@ final class StudyPlanSnippetSpec extends AnyWordSpec with Matchers {
       output should include("Alternativer Studienverlaufsplan")
       output should include("Part Time Module")
       warnings.map(_.code) should not contain "missing_recommended_semester_part_time"
+    }
+
+    "preserve total credits when distributing a module across part-time semesters" in {
+      val module = protocol(
+        module1,
+        "Distributed",
+        mandatory = List(ModulePOMandatoryProtocol(currentPO, None, List(1), Some(2)))
+      )
+      val config = ModuleCatalogStudyPlanConfig.empty.copy(
+        partTimeModuleDistributions = List(ModuleCatalogModuleDistribution(module1, List(2, 3, 5)))
+      )
+
+      val (output, _) = render(Vector(module), config, isPreview = false)
+
+      output should include("Alternativer Studienverlaufsplan")
+      output should include("\\textbf{5} & 1,67 & 1,67 &  & 1,66")
     }
 
     "omit an empty alternative plan in publications while keeping its warnings" in {
