@@ -1,21 +1,16 @@
 package models
 
-sealed trait ResponsibilityType {
-  def id: String
+enum ResponsibilityType(val id: String) {
+  case ModuleManagement extends ResponsibilityType("module_management")
+  case Lecturer         extends ResponsibilityType("lecturer")
+
   override def toString = id
 }
 
 object ResponsibilityType {
-  case object ModuleManagement extends ResponsibilityType {
-    override val id: String = "module_management"
-  }
-  case object Lecturer extends ResponsibilityType {
-    override val id: String = "lecturer"
-  }
-
   def apply(id: String): ResponsibilityType =
     id match {
-      case "lecturer"          => Lecturer
-      case "module_management" => ModuleManagement
+      case Lecturer.id         => Lecturer
+      case ModuleManagement.id => ModuleManagement
     }
 }

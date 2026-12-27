@@ -1,26 +1,18 @@
 package models
 
-sealed trait ModuleDraftSource {
-  def id: String
-  def isAdded: Boolean
+enum ModuleDraftSource(val id: String) {
+  case Added    extends ModuleDraftSource("added")
+  case Modified extends ModuleDraftSource("modified")
+
+  def isAdded: Boolean = this == Added
+
   override def toString = id
 }
 
 object ModuleDraftSource {
-
-  case object Added extends ModuleDraftSource {
-    override val id: String       = "added"
-    override def isAdded: Boolean = true
-  }
-
-  case object Modified extends ModuleDraftSource {
-    override val id: String       = "modified"
-    override def isAdded: Boolean = false
-  }
-
   def apply(id: String): ModuleDraftSource =
     id.toLowerCase match {
-      case "added"    => Added
-      case "modified" => Modified
+      case Added.id    => Added
+      case Modified.id => Modified
     }
 }
