@@ -7,10 +7,5 @@ enum WebhookEndpoint(val id: String, val objectKind: String) {
 }
 
 object WebhookEndpoint {
-  def fromId(id: String): WebhookEndpoint =
-    id match {
-      case "merge"        => Merge
-      case "push_main"    => PushMain
-      case "push_preview" => PushPreview
-    }
+  def fromId(id: String): WebhookEndpoint = values.find(_.id == id).getOrElse(throw MatchError(id))
 }

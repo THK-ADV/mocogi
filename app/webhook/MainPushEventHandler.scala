@@ -15,7 +15,6 @@ import git.api.GitFileService
 import git.publisher.ModulePublisher
 import logging.errorC
 import logging.infoC
-import logging.warnC
 import logging.CorrelationId
 import org.apache.pekko.actor.Actor
 import org.apache.pekko.actor.ActorRef
@@ -106,8 +105,7 @@ final class MainPushEventHandler @Inject() (
             }
           }
         case JsError(errors) =>
-          logger.warnC("main push skipped reason=invalid_event_payload")
-          logUnhandedEvent(logger, errors)
+          logInvalidPayload(logger, "main push", errors)
       }
   }
 }

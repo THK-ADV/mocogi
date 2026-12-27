@@ -10,6 +10,7 @@ import scala.concurrent.Future
 import scala.util.control.NonFatal
 import scala.util.Failure
 import scala.util.Success
+import scala.util.Try
 
 import database.repo.ModuleDraftRepository
 import database.repo.ModuleRepository
@@ -19,14 +20,12 @@ import git.api.GitBranchService
 import git.api.GitCommitService
 import git.api.GitFileService
 import git.api.GitMergeRequestService
-import io.circe.ParsingFailure
 import logging.errorC
 import logging.infoC
 import logging.warnC
 import logging.CorrelationId
 import models.*
 import org.apache.pekko.actor.Actor
-import parser.ParsingError
 import parsing.yaml.YamlParsingError
 import parsing.RawModuleParser
 import play.api.libs.json.*
@@ -117,12 +116,12 @@ final class MergeEventHandler @Inject() (
             // Case 2: merged MR from $module_branch into preview branch [AUTO APPROVED, REVIEW REQUIRED or FAST FORWARD]
             // => delete module draft, update permissions and create module if it's new
             case (moduleBranch, repositoryConfig.previewBranch, "merge") if event.labels.exists(draftMergeLabels) =>
-              handled(withUUID(moduleBranch)(moduleId => handleModuleMerged(moduleId, parseMergeCommitSha(json))))
+              handled(withUUID(moduleBranch)(moduleId => withMergeCommitSha(json)(handleModuleMerged(moduleId, _))))
 
             // Case 3: merged MR from any branch into preview branch
             // => for each module, update permissions and create module if it's new
             case (_, repositoryConfig.previewBranch, "merge") =>
-              handled(handleModuleBulkUpdate(parseMergeCommitSha(json)))
+              handled(withMergeCommitSha(json)(handleModuleBulkUpdate))
 
             // Case 4: closed MR from $module_branch into preview branch [REVIEW REQUIRED]
             // => handle review reject
@@ -154,7 +153,7 @@ final class MergeEventHandler @Inject() (
               logSkipped(event)
           }
         case JsError(errors) =>
-          logUnhandedEvent(logger, errors)
+          logInvalidPayload(logger, "merge", errors)
       }
 
     // Merge MR and update merge request status of the module. For modules, this will eventually trigger case 2
@@ -231,16 +230,21 @@ final class MergeEventHandler @Inject() (
     )
 
   private def withUUID(branch: Branch)(k: UUID => Unit)(using CorrelationId, ParsedMergeEvent): Unit =
-    try k(UUID.fromString(branch.value))
-    catch {
-      case NonFatal(_) =>
+    Try(UUID.fromString(branch.value)) match {
+      case Success(id) => k(id)
+      case Failure(_)  =>
         logger.warnC(
           s"merge skipped mr=${summon[ParsedMergeEvent].mrId.value} branch=${branch.value} reason=source_branch_not_uuid"
         )
     }
 
-  private def parseMergeCommitSha(json: JsValue): String =
-    json.\("object_attributes").\("merge_commit_sha").validate[String].get
+  private def withMergeCommitSha(json: JsValue)(k: String => Unit)(using CorrelationId): Unit =
+    (json \ "object_attributes" \ "merge_commit_sha")
+      .validate[String]
+      .fold(
+        errors => logInvalidPayload(logger, "merge", errors),
+        k
+      )
 
   private def parse(json: JsValue): JsResult[ParsedMergeEvent] = {
     val attrs = json.\("object_attributes")
@@ -294,10 +298,7 @@ final class MergeEventHandler @Inject() (
 
   private def parseCreatedModuleInformation(content: GitFileContent, module: => UUID) =
     try RawModuleParser.parseCreatedModuleInformation(content.value)
-    catch
-      case pf: ParsingFailure => throw YamlParsingError(module, pf)
-      case pe: ParsingError   => throw YamlParsingError(module, pe)
-      case NonFatal(e)        => throw YamlParsingError(module, e)
+    catch case NonFatal(e) => throw YamlParsingError(module, e)
 
   private def handleModuleBulkUpdate(sha: String)(using CorrelationId): Unit =
     logOnFailure("module bulk update from merge failed") {
