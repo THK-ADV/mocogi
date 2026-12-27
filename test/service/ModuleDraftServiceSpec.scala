@@ -11,6 +11,7 @@ import scala.util.Try
 
 import cats.data.NonEmptyList
 import database.repo.core.StudyProgramDirectorsRepository
+import database.repo.core.StudyProgramDirectorsRepository.StudyProgramDirector
 import database.repo.ModuleDraftRepository
 import database.repo.ModuleReviewRepository
 import git.*
@@ -144,10 +145,11 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     val pipeline      = mock[MetadataPipeline]
     val reviews       = mock[ModuleReviewRepository]
     val mrs           = mock[GitMergeRequestService]
+    val directors     = mock[StudyProgramDirectorsRepository]
     val reviewService = ModuleReviewService(
       repo,
       reviews,
-      mock[StudyProgramDirectorsRepository],
+      directors,
       mrs,
       GitRepositoryConfig(Branch("main"), Branch("preview"), "modules", "companions"),
       GitReviewConfig("auto-approved", "review-required", "review-bypass"),
@@ -175,6 +177,9 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
     when(repo.updateKeys(any(), any(), any())).thenReturn(Future.unit)
     when(repo.delete(any())).thenReturn(Future.successful(1))
     when(reviews.delete(any())).thenReturn(Future.successful(1))
+    val mr = MergeRequestId(1) -> MergeRequestStatus.Open
+    when(mrs.create(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any()))
+      .thenReturn(Future.successful(mr))
     when(repo.updateMergeRequest(any(), any())).thenReturn(Future.unit)
     noDraft()
     preview(Some(published))
@@ -226,6 +231,60 @@ final class ModuleDraftServiceSpec extends AnyFunSuite with Matchers with Mockit
       assertNoDraftWrites()
     }
   }
+
+  test("review creation prefers mandatory POs and lists all directors for a single program review") {
+    val f  = Fixture()
+    val po = ModulePOProtocol(
+      List(ModulePOMandatoryProtocol("mandatory", None, Nil, None)),
+      List(ModulePOOptionalProtocol("optional", None, moduleId, false, Nil))
+    )
+    f.existing(draft(published.focus(_.metadata.po).replace(po), ects))
+    val director = StudyProgramDirector("Anna", "Zorn", "B.Sc.", "Informatik", "inf", UniversityRole.PAV)
+    when(f.directors.all(Set("mandatory"), Set(UniversityRole.PAV)))
+      .thenReturn(Future.successful(Seq(director, director.copy(directorLastname = "Bach"))))
+    when(f.reviews.createMany(any())).thenAnswer(i => Future.successful(i.getArgument[Seq[ModuleReview.DB]](0)))
+
+    await(f.reviewService.create(moduleId, person))
+
+    val reviews = ArgumentCaptor.forClass(classOf[Seq[ModuleReview.DB]])
+    verify(f.reviews).createMany(reviews.capture())
+    reviews.getValue.map(r => (r.role, r.studyProgram)) shouldBe Seq(UniversityRole.PAV -> "inf")
+    val description =
+      "modified keys:\n\n- metadata.ects\n\nkeys to be reviewed:\n\n- metadata.ects\n\nreviewer:\n\n- PAV Informatik B.Sc. (Bach A., Zorn A.)"
+    verify(f.mrs).create(
+      branch,
+      Branch("preview"),
+      s"${person.fullName}: Title (T)",
+      description,
+      true,
+      List("review-required")
+    )
+    verify(f.repo).updateMergeRequest(moduleId, Some(f.mr))
+  }
+
+  for (label, bypass, labels) <- Seq(
+      ("auto-approval", false, List("auto-approved")),
+      ("fast-forward", true, List("auto-approved", "review-bypass"))
+    )
+  do
+    test(s"$label sends the corresponding labels without creating reviews") {
+      val f = Fixture()
+      f.existing(draft(published, ects, reviewKeys = if bypass then Some(ects) else Some(Set.empty)))
+
+      if bypass then await(f.reviewService.fastForward(moduleId, person))
+      else await(f.reviewService.create(moduleId, person))
+
+      verifyNoInteractions(f.directors, f.reviews)
+      verify(f.mrs).create(
+        branch,
+        Branch("preview"),
+        s"${person.fullName}: Title (T)",
+        "modified keys:\n\n- metadata.ects",
+        false,
+        labels
+      )
+      verify(f.repo).updateMergeRequest(moduleId, Some(f.mr))
+    }
 
   test("createNew stores the canonical protocol and print with all non-empty keys") {
     val f = Fixture()
